@@ -56,24 +56,29 @@ Have input scripts for each stage as standalone files.
 Current protocol works for one thing that you did, but could be changed if needed (you just need a way to track how)
 Two ways in which you have done this: stagewise and oneshot, here is a summary of the protocols (so far)
   min/
-  Five rounds of minimization with varying restraints in the:
-  All heavy atoms (everything but hydrogen) '!@H='
   
-  Steepest descent + Gradient algorithm (until LINMIN)
-  Analysis script should include plot of minimization energetics over time
-
+  Five rounds of minimization with varying Steepest descent + Gradient algorithm (until LINMIN) restraints in the:
+    1. All heavy atoms (everything but hydrogen) '!@H=' with a strong restraint (100kcal/mol)
+    2. Protein heavy atoms '$restraint & !@H=' with a moderate restraint (50kcal/mol)
+    3. Backbone protein atoms '$restraint@CA,N,C,O' (10kcal/mol)
+    4. Ligand heavy atoms '$ligand & !@H=' (10kcal/mol)
+    5. Unrestrained
+  
   heat/
-  Two rounds of heating (250ps)
-  Define target temperature
-  Impose Langevin thermostat
+  Two rounds of heating at constant volume (250ps)
+  Define target temperature (Langevin thermostat)
   Analysis script should look at the potential energy of the system
 
   equil/
-  Two rounds of equilibration (250ps,varies)
-  This is a good stopping point for other simulations
+  Two rounds of equilibration at constant pressure (250ps,varies)
+  Define target pressure (1atm)
 
   prod/
   Three production replicas starting from the same equilibration point
   replicas/
-  processed/
+
+
 data/
+  processed/ (includes processed and dry trajectories for analysis)
+
+  
