@@ -1,84 +1,119 @@
-Working with PDB files to simulate biological structures using AMBER22:
-Starting with a prepared pdb file a given directory
-The following scripts will work from a given Input pdb file system will work from the following filetree.
-Prepared PDB is defined as:
-- Model in hydrogens
-- No caps/truncated residues
-  number of residues per chain (should be modeled and length based on published data)
-  number of heteroatoms (from which ligand will be selected if any)
-  number of waters (if any)
+# AMBER MD workflow
+Scripts in this directory prepare and run AMBER molecular dynamics simulations, including input and shell scripts for `pmemd.cuda`.
+The scripts write simulation and analysis files into the target project directory.
 
-parm/
-LIGAND PARAMETRIZATION
-  if not ligand:
-    skip parm
-  else:
-    -Covalent parametrization (antechamber + mc file + custom aa): extract ligand and residue from structure. Model in caps. Create MC file. Does not change the residue index.
-    -Non-covalent parametrization (antechamber). Custom molecule increases residue index by 1 (added at the end as length+1).
+## Output layout
+```
+model/
+├── <structure>.pdb
+├── parm/
+│   ├── run_parm.sh
+│   ├── antechamber/       # If a ligand is present
+│   └── tleap/             # Topology files
+├── prep/
+│   ├── run_prep.sh
+│   ├── min/
+│   ├── heat/
+│   └── equil/
+├── prod/
+│   ├── run_prod.sh
+│   └── replicas/
+├── processed/
+│   ├── <system>.prmtop    # Solvated and/or dry topology
+│   ├── <trajectory>.nc   # Solvated/dry, resolution, and frame variants
+│   ├── <structure>.pdb   # First, last, and average structures
+│   └── clustered/         # MDance output
+└── network/
+    ├── distmat/           # Distance coefficient matrix
+    ├── covarmat/          # Covariance coefficient matrix
+    ├── mimat/             # Mutual information matrix
+    └── wisp/              # WISP inputs and outputs
+        ├── node-usage.csv
+        ├── edge-usage.csv
+        ├── critical-edges.csv
+        ├── hub-nodes.csv
+        ├── output.txt
+        └── input.py
+```
 
-MUTATIONAL MASKS
-    mutations (insertions, substitutions, and deletions and how that is addressed in downstream analysis). Substitutions do not alter the nature of the residue index.
-    From the mutation site (nexus):
-    In order to get the original residue index for efficient analysis of mutations
-    if mutation == substitution:
-    continue
-    elif mutation == deletion:
-    # compensate for mutation by reindexing every residue from the nexus (+1)
-    elif mutation == insertion:
-    # compensate for mutation by reindexing every residue from the nexus (-1) 
+## Workflow
+Prepare PDB file. (prepare.sh)
+Create filetree. (filetree.sh)
 
-  For insertions/truncations at the termini of the amino acids:
-  if the insertion is at the n-temrinus
-  every residue index in the system needs to be readjsuted by the length of the insertions at the n-termini so that:
-  new_index = index@ntermini - n_residues for every residue after n-termini insertion
-
-  Deletions shift the index from a residue by 1. In analysis the residue index starting from the deletion need to be redefined by adding +1 to all residues starting from the deletion point in order to match back to the original numbers.
-
-SOLVATION/SALT IONS
-  - from the solvation geometry and size:
-  - calculate volume of box (cpptraj output)
-  - calculate charge on protein (cpptraj output)
-  - calculate # salt ions on system
-
-prep/
-SIMULATION PARAMETERS
-- Default parameters:
-- Periodic boundary conditions 
-- SHAKE algorithm
-- Langevin thermostat for heating to target temperature (NVT)
-- Berendsen barostat for constant pressure simulations (NPT)
-
-Simulation parameters defined for each of these will be specified in different input scripts.
-Vary by restraint masks depend on: number/index of protein residues, number/index of ligands.
-Do not change these because these are the settings you used for your simulations.
-Have input scripts for each stage as standalone files.
-
-Current protocol works for one thing that you did, but could be changed if needed (you just need a way to track how)
-Two ways in which you have done this: stagewise and oneshot, here is a summary of the protocols (so far)
-  min/
-  
-  Five rounds of minimization with varying Steepest descent + Gradient algorithm (until LINMIN) restraints in the:
-    1. All heavy atoms (everything but hydrogen) '!@H=' with a strong restraint (100kcal/mol)
-    2. Protein heavy atoms '$restraint & !@H=' with a moderate restraint (50kcal/mol)
-    3. Backbone protein atoms '$restraint@CA,N,C,O' (10kcal/mol)
-    4. Ligand heavy atoms '$ligand & !@H=' (10kcal/mol)
-    5. Unrestrained
-  
-  heat/
-  Two rounds of heating at constant volume (250ps)
-  Define target temperature (Langevin thermostat)
-  Analysis script should look at the potential energy of the system
-
-  equil/
-  Two rounds of equilibration at constant pressure (250ps,varies)
-  Define target pressure (1atm)
-
-  prod/
-  Three production replicas starting from the same equilibration point
-  replicas/
+Generate model.
+Parametrizate small molecule/model amino acids if necessary (run_parm.sh)
+Prepare model for simulation. (run_prep.sh)
+Process prepared model (process_prep.sh)
+Run production simulations. (run_prod.sh)
+Process production simulation (process_prod.sh)
+Analyze trajectories/calculate networks/run clustering/calculate pocket volume (run_wisp.py)
 
 
-data/
-  processed/ (includes processed and dry trajectories for analysis)
+## Input structure
+A prepared PDB should have:
+- Hydrogens modeled.
+- No unintended caps or truncated residues.
+- Heteroatoms identified so the intended ligand can be selected, if present.
+- Waters retained or removed as seen necessary.
 
-  
+## System parameterization
+
+### Apo and holo systems
+- **Apo:** no small molecule is present; skip ligand parameterization.
+- **Holo:** parameterize the covalent or non-covalent ligand as appropriate.
+
+For covalent parameterization, the current workflow notes describe extracting the ligand and residue from the structure, modeling the ligand in caps, and creating an MC file with antechamber and a custom amino acid. The notes state that this does not change the residue index.
+
+For non-covalent parameterization, antechamber creates a custom molecule that is added at the end of the system, increasing the residue index by one.
+
+### Covalent and non-covalent parametrization
+For covalent parameterization, the current workflow extracts the ligand and corresponding residue from the structure, modeling the caps at the N and C termini of the amino acid, and creating an MC file with antechamber as a custom amino acid. The noncanonical amino acid will have the name of the ligand and will be incorporated into the structure.
+
+For non-covalent parameterization, antechamber creates a custom molecule.
+
+### Mutations and residue indices (notes)
+Residue-index adjustments are needed to map mutated-system indices back to the original structure for downstream analysis. The current workflow notes specify:
+
+- Substitutions do not change residue indices.
+- For an internal deletion, compensate from the mutation site by shifting indices by `+1`.
+- For an internal insertion, compensate from the mutation site by shifting indices by `-1`.
+- For an N-terminal insertion, adjust the indices of residues after the insertion by the number of inserted residues.
+- For deletions, restore original numbering in analysis by adding `+1` from the deletion point onward.
+
+These rules are retained from the existing notes and should be checked against the scripts before being treated as authoritative.
+
+### Solvation and salt ions
+Use the solvation volume included in the tleap output script to determine the box volume, protein charge, and number of salt ions required to match the system requirements. The existing notes identify cpptraj output as the source for the box volume and protein charge.
+
+## Simulation protocol
+
+Simulation parameters are defined in separate input files for each stage. The current defaults and protocol notes are:
+- Periodic boundary conditions and SHAKE.
+- Langevin thermostat for constant-volume heating (NVT).
+- Berendsen barostat for constant-pressure equilibration (NPT), targeting 1 atm.
+- Restraint masks depend on the protein residue and ligand indices. Preserve the settings used for a simulation when reproducing it; track any changes.
+
+### Minimization
+Five rounds use steepest-descent and conjugate-gradient minimization (until LINMIN), with these restraint masks and force constants:
+1. All heavy atoms (`!@H=`): 100 kcal/mol.
+2. Protein heavy atoms (`$restraint & !@H=`): 50 kcal/mol.
+3. Protein backbone atoms (`$restraint@CA,N,C,O`): 10 kcal/mol.
+4. Ligand heavy atoms (`$ligand & !@H=`): 10 kcal/mol.
+5. Unrestrained.
+
+### Heating
+Two rounds of constant-volume heating, 250 ps each, use the Langevin thermostat to reach the target temperature.
+
+### Equilibration
+Two rounds of constant-pressure equilibration, 250 ps each (duration may vary), target 1 atm.
+
+### Production
+Run production separately from preparation.
+
+
+Keep copies of the input and run scripts with each simulation for reproducibility, along with the output scripts and plots needed to recreate the analysis.
+
+## Known gaps
+- RNA/nucleic-acid preparation is not documented for the Zika virus protease/helicase and SARS helicase systems.
+- The distinction between stagewise and one-shot protocols needs to be documented.
+- The residue-index rules and the relationship between `model/processed/` and `data/processed/` need verification against the scripts and actual project layout.
