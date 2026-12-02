@@ -130,12 +130,13 @@ derive_defaults() {
 }
 
 # make_stage_dir <dir> [force]
-# Create a stage directory. As in the legacy generators, an existing directory is left alone
-# ('file already exists...') and the function returns 1 so the caller can skip the stage;
-# with force=1 the directory is reused and its files overwritten.
+# Create a stage directory. As in the legacy generators, a stage that was already generated is
+# left alone ('file already exists...') and the function returns 1 so the caller can skip it.
+# An existing but empty directory (e.g. from make_filetree.sh) is used as-is; with force=1 a
+# non-empty directory is reused and the generated files are overwritten.
 make_stage_dir() {
     local dir=$1 force=${2:-0}
-    if [[ -e $dir && $force -ne 1 ]]; then
+    if [[ -n $(ls -A "$dir" 2>/dev/null) && $force -ne 1 ]]; then
         echo "file already exists... ($dir)"
         return 1
     fi

@@ -9,7 +9,8 @@
 #                  and trailing commas dropped
 #   *.in, *.cpptraj, *.mc
 #                  trailing '# ...' comments dropped (full-line comments kept)
-#   *.sh, *.slurm  kept as-is apart from whitespace (commented-out pmemd lines matter)
+#   *.sh, *.slurm  kept as-is apart from whitespace (commented-out pmemd lines matter), except
+#                  'wait' and 'set -euo pipefail' lines, which don't change the protocol
 #
 # Usage: tests/golden_diff.sh [--raw] <fixture_dir> <generated_dir>
 #   --raw   exact diff, no normalization
@@ -55,6 +56,9 @@ normalize() {
             ;;
         *.in|*.cpptraj|*.mc)
             sed -e 's/\([^[:space:]#].*[^[:space:]]\)[[:space:]]\{1,\}#.*$/\1/' "$file"
+            ;;
+        *.sh|*.slurm)
+            grep -v -x -E '[[:space:]]*(wait|set -euo pipefail)[[:space:]]*' "$file" || true
             ;;
         *)
             cat "$file"

@@ -4,8 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M2, lib + config format** (done, to be committed)
-- Next: M3, stage generators (min → heat → equil → prep wrapper → prod → tleap)
+- Current milestone: **M3, stage generators**: min done; next heat → equil → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -59,3 +58,10 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - Ligand file defaults follow the protein_ligand parm scripts (`LIG.frcmod/.lib`; `LIG_capped.prepin`, `LIG_capped_ff19SB.frcmod LIG_capped_gaff.frcmod`). The stage customaa configs override them with the legacy `LIG.frcmod2 LIG.frcmod1`.
 - `tests/configs/{stage,monolithic,protein_ligand}/*.conf`: 12 configs, one for each fixture, setting only values that differ from the defaults.
 - `tests/check_configs.sh`: loads each config and compares the masks, step counts, temperature, fit mask and SLURM fields with the values in its fixture. All 12 match; a deliberately broken mask is reported.
+
+### 2026-12-02: M3.1 prep/make_min.sh
+- Committed M2 (6211a5e).
+- Decisions: generated run scripts always start with `set -euo pipefail`, so a failed round stops the chain; `golden_diff.sh` ignores `wait` and `set -euo pipefail` lines. The protein_ligand run-script extras (progress echoes, copies to the next stage, `ambpdb` snapshots, `process_prod.cpptraj`) are deferred to M5 and are accepted golden differences until then.
+- `prep/make_min.sh [-f] <system.conf> [out_dir=prep/min]`: min1-min5 from config masks; min4 is written only when `MIN_LIGAND_MASK` is set (apo); restart chain built with `pmemd_line`. Based on `old_md_scripts/2-min/make_min.sh` (logic) and the annotated heredocs of `make_min_monomer.sh`. The per-line `! ... (p.xxx)` comments are kept; the mask-description comments now match the actual masks (the old copies said 'strong restraint on all non-hydrogen atoms' for the min2 protein mask, etc.).
+- `make_stage_dir`: skips a stage only when its directory already has files, so empty directories from `make_filetree.sh` are used.
+- `tests/run_golden.sh <stage> [ref]`: generates the stage for every config whose fixture has it and diffs against the fixture. min: 8/8 stage + monolithic identical; protein_ligand differs only by the M5 extras.
