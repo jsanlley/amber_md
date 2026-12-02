@@ -1,0 +1,7 @@
+parm sys_solvated.prmtop
+trajin sys_prod1.nc 1 last 10
+
+autoimage
+rms fit :1-306@CA
+
+trajout sys_prod_aligned.nc

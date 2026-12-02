@@ -1,0 +1,13 @@
+# Soft minimization with restraints on protein backbone atoms
+&cntrl
+  imin=1,
+  ntx=1,
+  irest=0,
+  ntpr=50,
+  ntr=1,
+  restraint_wt=10.0,
+  restraintmask=':1-612@CA,N,C,O',
+  maxcyc=500,
+  ntmin=1,
+  ncyc=500,
+/

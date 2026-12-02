@@ -1,0 +1,9 @@
+source leaprc.protein.ff19SB
+source leaprc.gaff
+
+loadamberparams LIG.frcmod
+LIG = loadmol2 LIG.mol2
+check
+saveoff LIG LIG.lib
+saveamberparm LIG LIG.prmtop LIG.inpcrd
+quit

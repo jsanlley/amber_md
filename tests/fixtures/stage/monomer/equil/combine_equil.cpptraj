@@ -1,0 +1,6 @@
+parm sys_solvated.prmtop
+trajin sys_equil.nc
+autoimage
+rms fit :1-306@CA
+trajout sys_equil_aligned.nc
+trajout sys_equil.pdb pdb onlyframes 50 50 1

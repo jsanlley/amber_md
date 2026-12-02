@@ -1,0 +1,13 @@
+# Strong minimization with restraints on non-hydrogen atoms
+&cntrl
+  imin=1,
+  ntx=1,
+  irest=0,
+  ntpr=50,
+  ntr=1,
+  restraint_wt=100.0,
+  restraintmask='!@H=',
+  maxcyc=500,
+  ntmin=1,
+  ncyc=500,
+/

@@ -1,0 +1,13 @@
+# Moderate minimization with restraints on protein heavy atoms
+&cntrl
+  imin=1,
+  ntx=1,
+  irest=0,
+  ntpr=50,
+  ntr=1,
+  restraint_wt=50.0,
+  restraintmask=':1-612 & !@H=',
+  maxcyc=500,
+  ntmin=1,
+  ncyc=500,
+/

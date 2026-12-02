@@ -1,0 +1,20 @@
+source leaprc.gaff
+source leaprc.water.opc
+source leaprc.protein.ff19SB
+
+loadamberprep LIG.prepin
+loadamberparams LIG.frcmod2
+loadamberparams LIG.frcmod1
+
+MPRO = loadpdb sys.pdb
+solvateoct MPRO OPCBOX 10 iso
+
+addionsrand MPRO Na+ 52 Cl- 52           #0.150M salt conc.
+addionsrand MPRO Na+ 4
+
+saveoff MPRO sys_solvated.lib                     #save off files
+saveamberparm MPRO sys_solvated.prmtop sys_solvated.inpcrd       #save parm
+savepdb MPRO sys_solvated.pdb                           #save pdb
+
+
+quit
