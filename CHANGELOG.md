@@ -8,8 +8,8 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - Next: M1, freeze legacy behavior (golden fixtures)
 
 ## Open decisions
-- M0: keep `make_filetree.py` (SEEKR/qmrebind layout) or replace it with `make_filetree.sh` (README layout)?
-- M1: reference legacy script for each stage (proposed: the numbered stage generators in `old_md_scripts/`).
+- M0: README.md and NOTES.md share the same science section (NOTES.md is a near-identical copy of README lines 62-121); decide where it lives.
+- `prod/replicas/` (README) vs `prod/1`, `prod/2`, ... (legacy `cleanup.sh`, `3-make_md.sh`): which replica layout?
 - M6 protocol fixes (each discussed before changing):
   - Restrained heat/equil masks using `&` across ranges that don't overlap (selects 0 atoms).
   - Equilibration length: 250 vs 500 ps.
@@ -25,3 +25,8 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - `old_md_scripts/README.md` → `old_md_scripts/CLAUDE_NOTES.md` (minor edits).
 - Removed `old_cpptraj_scripts/clustering/1-copy_clustering.sh` (one-off copy helper with hard-coded `mpro_trajectories_sztain` paths).
 - Added `CHANGELOG.md`.
+
+### 2026-12-02: M0 filetree + legacy references
+- Committed the reorg (d739ff5).
+- Replaced `make_filetree.py` (SEEKR/qmrebind layout) with `make_filetree.sh`, which builds the README `model/` layout: idempotent, never overwrites the pdb, runs nothing. The old script was copied unchanged to `tools/make_filetree.py`.
+- Decision: the golden-fixture references are **both** the numbered stage generators in `old_md_scripts/` **and** the monolithic `prep/make-mdin-peptide-full-main.sh`. They disagree on some values (e.g. monomer ligand mask `:307` vs `:307-317`, restrained mask `:1-307` vs `$restraint & $ligand`), so each gets its own fixture set and config. The new generators have to reproduce both, using only config values.
