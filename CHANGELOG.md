@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: min, heat, equil, prep wrapper, prod done; next tleap → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input done; next M4.2 test solvation + ion calculation → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -100,3 +100,15 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - `run_prod.slurm` loads its environment (`set -xv`, `source $HOME/.bashrc`, `conda activate amber`) before `set -euo pipefail`, because the workstation's `~/.bashrc` fails under `set -u`. `module load amber/22` was tested under `set -euo pipefail` in a login shell and works, so the local run scripts are unchanged.
 - Golden (`tests/run_golden.sh prod`): every file's content is identical across the 3 references, including the protein_ligand 47 h / `0_0_??` header (from config). Accepted file-list differences: the stage scripts had no `run_prod.sh`; the monolithic `run_prod.slurm` was next to `prod/` (the runner assembles that fixture); `process_prod.cpptraj` is M5.
 - Decision: `make_filetree.sh` creates only `prod/1`. Pre-created empty `prod/2..N` made the legacy `cp -r 1 2` copy into `prod/2/1/`. The `n_replicas` argument was removed; replicas are made with `cp -r 1 2` after `make_prod.sh`. Tested: filetree → make_prod → `cp -r 1 2; cp -r 1 3` gives three complete replica folders. README's `prod/1..N/` layout line still holds, so it is unchanged.
+
+### 2026-12-02: M4 design + M4.1 lib/tleap.sh, parm/write_build.sh
+- Committed M3.5 (1df186a).
+- Decisions (Javier), which restructure M3.6/M4 into one parm stage:
+  - The tleap build depends on (1) the ligand type, which picks the parametrization protocol, and (2) ion counts from a **test solvation**. One script per ligand type, using Javier's `parm/make_parm_{ncov,cov}.sh` drafts as the template, plus `make_parm_apo.sh`. Each writes `parm/run_parm.sh`: parametrize → test-solvate the full system (same force fields, ligand loads and box as the build) → calculate ions → write and run the build.
+  - Salt from the **box volume** tleap reports after `solvateoct`: `N_salt = round(V[Å³] × 1e-27 × SALT_CONC × N_A)`, the same formula as `../calculate_salt.py`. Neutralizing ions come from the net charge.
+  - Ligand extraction, capping and `.mc` generation stay manual for now (separate tools later). Javier commits his drafts before M4.4, so git history keeps them.
+- `lib/tleap.sh`: `tleap_sources`, `tleap_ligand_loads` (noncovalent frcmod + lib; covalent prepin + `LIGAND_FRCMODS` in order; nothing for apo) and `tleap_load_solvate`, shared by the test solvation and the build.
+- `parm/write_build.sh [-f] [--salt N] [--na-neutral N] [--cl-neutral N] <system.conf> [out_dir=parm/tleap]` writes `tleap_build.in`. Ion counts set in the config override the options (legacy systems, manual values); with neither, it stops with an error. A negative charge is neutralized with Na+ and a positive one with Cl-. It doesn't overwrite an existing `tleap_build.in` without `--force`.
+- New config keys: `SALT_CONC=0.150` (defaults.conf) and `PDB` (derived default `<SYSTEM_NAME>.pdb`).
+- Golden (`tests/run_golden.sh build`): the 5 legacy `1-prep/make_prep_*.sh` inputs (monomer, dimer, apo_dimer, customaa monomer/dimer) are identical. protein_ligand differs only by the accepted `check pdb` line (noncovalent) and missing `quit` (covalent).
+- Real tleap (amber/22) on a toy ACE-ALA-GLU-ALA-NME peptide: the generated build runs with 0 errors and writes `toy_solvated.{lib,prmtop,inpcrd,pdb}`.

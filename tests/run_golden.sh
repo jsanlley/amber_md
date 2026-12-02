@@ -4,7 +4,7 @@
 # fixture contains that stage, and diff against the fixture (tests/golden_diff.sh).
 #
 # Usage: tests/run_golden.sh <stage> [ref]
-#   stage   min, heat, equil, prod, or prep (prep/make_prep.sh: min+heat+equil in one run, each
+#   stage   min, heat, equil, prod, build (parm/write_build.sh), or prep (prep/make_prep.sh: min+heat+equil in one run, each
 #           compared with its own fixture; more stages are added as their generators are written)
 #   ref     only this reference set: stage | monolithic | protein_ligand
 # Exit status: 0 = all identical, 1 = differences found
@@ -18,6 +18,8 @@
 #   prod        prod/1 holds prod.mdin, run_prod.sh and run_prod.slurm (legacy: the stage scripts
 #               write no run_prod.sh; the monolithic one writes run_prod.slurm next to prod/, so
 #               its fixture is assembled from prod/1 + that file); process_prod.cpptraj (M5)
+#   build       legacy tleap inputs are compared as tleap_build.in; protein_ligand noncovalent has
+#               an extra 'check pdb' line, the covalent one has no 'quit'
 
 set -euo pipefail
 
@@ -38,6 +40,7 @@ case "$stage" in
     heat)  generator=$repo/prep/make_heat.sh;  substages=(.) ;;
     equil) generator=$repo/prep/make_equil.sh; substages=(.) ;;
     prod)  generator=$repo/prod/make_prod.sh;  substages=(.) ;;
+    build) generator=$repo/parm/write_build.sh; substages=(.) ;;
     prep)  generator=$repo/prep/make_prep.sh;  substages=(min heat equil) ;;
     *)     echo "no generator for stage: $stage" >&2; usage ;;
 esac
@@ -46,6 +49,10 @@ esac
 fixture_dir() {
     if [[ $3 == prod ]]; then
         prod_fixture_dir "$1" "$2"
+        return
+    fi
+    if [[ $3 == build ]]; then
+        build_fixture_dir "$1" "$2"
         return
     fi
     case "$1" in
@@ -69,6 +76,24 @@ prod_fixture_dir() {
             echo "$merged"
             ;;
     esac
+}
+
+# build_fixture_dir <ref> <variant>: the legacy tleap build input, renamed tleap_build.in
+# (stage: 1-prep/make_prep_*.sh; protein_ligand: 2-make_prep.sh / 1-make_parm.sh)
+build_fixture_dir() {
+    local fx=$tests/fixtures/$1/$2 legacy=""
+    case "$1" in
+        stage)          legacy=$(ls "$fx"/prep/*.in 2>/dev/null | head -1) ;;
+        protein_ligand) legacy=$(ls "$fx"/parm/tleap/solvate_tleap.in "$fx"/parm/tleap/parm_tleap_customaa.in 2>/dev/null | head -1) ;;
+    esac
+    if [[ -z $legacy ]]; then
+        echo "$fx/none"          # no legacy build input for this config
+        return
+    fi
+    local merged=$tmp/fixture/build/$1/$2
+    mkdir -p "$merged"
+    cp "$legacy" "$merged/tleap_build.in"
+    echo "$merged"
 }
 
 # fixture_stage <substage>: stage name of a generated subdirectory ('.' = the stage itself)

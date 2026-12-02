@@ -86,6 +86,7 @@ load_config() {
 #   HEAT_RESTRAINT_MASK   :1-(NRES+LIGAND_NRES)      (rheat)
 #   EQUIL_RESTRAINT_MASK  :1-(NRES+LIGAND_NRES)      (requil)
 #   FIT_MASK              PROTEIN_MASK@CA            (cpptraj alignment)
+#   PDB                   <SYSTEM_NAME>.pdb          (structure loaded by tleap)
 # Ligand parameter files loaded by tleap (names as written by the protein_ligand parm scripts,
 # old_md_scripts/0-parm/old_protein*/1-make_parm.sh):
 #   noncovalent  LIGAND_FRCMOD=<LIG>.frcmod, LIGAND_LIB=<LIG>.lib
@@ -112,6 +113,7 @@ derive_defaults() {
     : "${HEAT_RESTRAINT_MASK:=:1-$((NRES + LIGAND_NRES))}"
     : "${EQUIL_RESTRAINT_MASK:=:1-$((NRES + LIGAND_NRES))}"
     : "${FIT_MASK:=$PROTEIN_MASK@CA}"
+    : "${PDB:=${SYSTEM_NAME}.pdb}"
 
     case "$LIGAND_MODE" in
         noncovalent)
