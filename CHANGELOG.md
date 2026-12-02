@@ -4,8 +4,8 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M1, freeze legacy behavior** (scripts written; fixtures to be generated and committed)
-- Next: M2, `lib/common.sh` + config format + `config/*.conf`
+- Current milestone: **M2, lib + config format** (done, to be committed)
+- Next: M3, stage generators (min → heat → equil → prep wrapper → prod → tleap)
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -49,3 +49,13 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 | equil length | 250 ps | 250 ps | 500 ps |
 | system name in files | arg | = state (`monomer_min1...`) | arg |
 | run scripts | `set -euo pipefail` (min/heat) | indented heredocs (shebang not on line 1) | copies files to next stage, `ambpdb` snapshots |
+
+### 2026-12-02: M2 lib/common.sh + config format
+- Committed the M1 fixtures (c5bd399).
+- `config/defaults.conf`: protocol defaults (ff19SB/gaff/OPC, 10 Å octahedron, 310 K, 2 fs, stage lengths and output frequencies in ps, production segments, run environment, SLURM/Delta). The values reproduce the stage reference.
+- `config/example.conf`: documented per-system template. Required: `SYSTEM_NAME`, `NRES`, `LIGAND_MODE` (none/noncovalent/covalent). Ion counts are required only by the tleap stage. `LIGAND_MASK` is required for covalent systems, because the custom residue sits inside the protein numbering.
+- `lib/common.sh`: `die`, `require_int`, `require_keys`, `load_config` (defaults → system config → validation → `derive_defaults`), `make_stage_dir` (keeps the legacy 'file already exists...' skip, plus force), `steps_from_ps` (calculate_steps.py math), `pmemd_line` (the restart-chained pmemd.cuda command).
+- Derived masks follow `make_min.sh`. Heat/equil restraint masks default to `:1-(NRES+LIGAND_NRES)`, which is the legacy behavior for dimer/dimer_asym heat and for all stage equil. Only legacy monomer heat (`&` form) differs, and its config sets that explicitly.
+- Ligand file defaults follow the protein_ligand parm scripts (`LIG.frcmod/.lib`; `LIG_capped.prepin`, `LIG_capped_ff19SB.frcmod LIG_capped_gaff.frcmod`). The stage customaa configs override them with the legacy `LIG.frcmod2 LIG.frcmod1`.
+- `tests/configs/{stage,monolithic,protein_ligand}/*.conf`: 12 configs, one for each fixture, setting only values that differ from the defaults.
+- `tests/check_configs.sh`: loads each config and compares the masks, step counts, temperature, fit mask and SLURM fields with the values in its fixture. All 12 match; a deliberately broken mask is reported.
