@@ -4,7 +4,7 @@
 # fixture contains that stage, and diff against the fixture (tests/golden_diff.sh).
 #
 # Usage: tests/run_golden.sh <stage> [ref]
-#   stage   min (more stages are added as their generators are written)
+#   stage   min, heat (more stages are added as their generators are written)
 #   ref     only this reference set: stage | monolithic | protein_ligand
 # Exit status: 0 = all identical, 1 = differences found
 #
@@ -25,7 +25,8 @@ stage=$1
 only_ref=${2:-}
 
 case "$stage" in
-    min) generator=$repo/prep/make_min.sh ;;
+    min)  generator=$repo/prep/make_min.sh ;;
+    heat) generator=$repo/prep/make_heat.sh ;;
     *)   echo "no generator for stage: $stage" >&2; usage ;;
 esac
 

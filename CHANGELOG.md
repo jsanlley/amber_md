@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: min done; next heat → equil → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: min, heat done; next equil → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -65,3 +65,9 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - `prep/make_min.sh [-f] <system.conf> [out_dir=prep/min]`: min1-min5 from config masks; min4 is written only when `MIN_LIGAND_MASK` is set (apo); restart chain built with `pmemd_line`. Based on `old_md_scripts/2-min/make_min.sh` (logic) and the annotated heredocs of `make_min_monomer.sh`. The per-line `! ... (p.xxx)` comments are kept; the mask-description comments now match the actual masks (the old copies said 'strong restraint on all non-hydrogen atoms' for the min2 protein mask, etc.).
 - `make_stage_dir`: skips a stage only when its directory already has files, so empty directories from `make_filetree.sh` are used.
 - `tests/run_golden.sh <stage> [ref]`: generates the stage for every config whose fixture has it and diffs against the fixture. min: 8/8 stage + monolithic identical; protein_ligand differs only by the M5 extras.
+
+### 2026-12-02: M3.2 prep/make_heat.sh
+- Committed M3.1.
+- Decision: `parm/make_parm_cov.sh` and `parm/make_parm_ncov.sh` (Javier's current edits) are M4 references, alongside the protein_ligand parm scripts.
+- `prep/make_heat.sh [-f] <system.conf> [out_dir=prep/heat]`: rheat (restrained by `HEAT_RESTRAINT_MASK`, tempi 0) → heat (tempi = TEMP), NVT Langevin. `nstlim` and the output frequency come from `HEAT_PS`/`HEAT_WRITE_PS`; rheat restarts from min5. The template and its manual comments come from the heat heredocs in `make-mdin-peptide-full-main.sh` (the stage `make_heat.sh` had none).
+- Golden: 6/6 stage + monolithic identical; protein_ligand differs only by the M5 extras. Apo heat (no legacy fixture) gives rheat mask `:1-NRES`.
