@@ -43,9 +43,9 @@ These scripts use files created in `0-parm`, when applicable, and generate TLeap
 
 The generated TLeap input depends on the number of protein chains, whether a ligand is absent, non-covalently bound, or represented as a covalently modified residue, and how many ions are needed for the desired salt concentration and charge neutralization. A useful future extension is to generate alternative topology sets for explicitly selected mutated residues.
 
-Residue numbering is a critical interface between this stage and the later simulation stages. Current defaults use protein residues `1-306` for a monomer and `1-612` for a dimer; ligand or modified-residue ranges follow those protein residues. These masks are used to generate restraint masks in `2-min`, `3-heat`, `4-equil`, and `5-prod`, so they must be checked against the prepared PDB rather than assumed blindly.
+Residue numbering is a critical interface between this stage and the later simulation stages. Current defaults use protein residues ,ligand or modified-residue ranges follow those protein residues. These masks are used to generate restraint masks in `2-min`, `3-heat`, `4-equil`, and `5-prod`, so they must be checked against the prepared PDB rather than assumed blindly.
 
-- `make_prep_apo.sh`: prepares an apo dimer with ff19SB, OPC, a 10-A octahedral box, and fixed dimer ion counts.
+- `make_prep_apo.sh`: prepares an apo dimer with ff19SB, OPC, a 10-A octahedral box, and ion counts.
 - `make_prep_monomer.sh`: prepares a ligand-bound monomer using GAFF ligand files, ff19SB, OPC, and monomer ion counts.
 - `make_prep_dimer.sh`: standard ligand-bound dimer counterpart.
 - `make_prep_customaa_monomer.sh`: custom-AA monomer preparation using `.prepin` and multiple `.frcmod` files.
@@ -54,6 +54,10 @@ Residue numbering is a critical interface between this stage and the later simul
 Typical generated outputs are `tleap_*.in`, `*_solvated.prmtop`, `*_solvated.inpcrd`, `*_solvated.pdb`, and `*_solvated.lib`.
 
 The topology, coordinate, and restart files produced here become inputs to the AMBER runs in `2-min`, `3-heat`, `4-equil`, and `5-prod`. Those stages produce trajectories, restart files, and log files that are subsequently consumed by cpptraj input scripts for alignment, representative structures, and other preparation-stage analyses.
+
+Missing/Comments:
+- ion count needs to be calculated using the calculate_salt.py script since this can vary between proteins.
+- make_prep scripts should be condensed into a single make_prep.sh script, if possible or simplified. 
 
 ### `2-min`: minimization
 
