@@ -4,10 +4,9 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete (open: AMBER version) → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; next M5 driver → prep wrapper → prod → tleap
 
 ## Open decisions
-- **AMBER version for the parm stage (M4.3 finding):** `LOCAL_ENV_SETUP="module load amber"` loads amber/26 here, not amber/22. AmberTools 26 `solvateoct` builds a ~15% smaller box for the same input (toy peptide: 36,422 vs 42,632 Å³), which changes the calculated salt count. Pin `module load amber/22`, or accept 26? Not a force field difference: both versions load identical ff19SB (`parm19.dat`, `frcmod.ff19SB`, `amino19.lib`) and OPC (`leaprc.water.opc`, `frcmod.opc`, `frcmod.ionslm_126_opc`) files, and the OPCBOX entry is identical. The difference is tleap's octahedron fit: the "diagonal cut criterion" scale factor is 1.202 in amber/22 vs 1.046 in amber/26.
 - M6 protocol fixes (each discussed before changing):
   - Restrained heat/equil masks using `&` across ranges that don't overlap (selects 0 atoms).
   - Equilibration length: 250 vs 500 ps.
@@ -182,3 +181,9 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - With the tutorial's choices (ff19SB → gaff order, 53/53/4, unit `pdb`), the build prmtop is identical to the tutorial's `mpro_nirm_solvated.prmtop` apart from `%VERSION` (65,847 atoms).
   - Without `LIGAND_DU_TYPE`, `run_antechamber.sh` stops listing N5.
 - Note: `data/mpro/.../mpro_nirm_monomer/nrm_145` (residue NRM, caps C27…/N7…) is a different preparation from the tutorial's, and its `.mc` isn't on disk.
+
+### 2026-12-02: AMBER version pinned to amber/22
+- Committed M4.5 (aecfa76).
+- Decision (Javier): `LOCAL_ENV_SETUP="module load amber/22"` in defaults.conf. The unversioned `module load amber` loads amber/26 here, whose `solvateoct` builds a ~15% smaller box for the same input (toy peptide: 36,422 vs 42,632 Å³; scale factor 1.046 vs 1.202 for the diagonal cut). The force field files are identical. With 22, new systems' boxes and ion counts are comparable with existing ones; the nirm tutorial reproduces byte-for-byte with 22.
+- `tests/golden_diff.sh` compares `module load amber/<version>` in run scripts as `module load amber`; the legacy fixtures load the default version. All golden results are unchanged.
+- `SLURM_ENV_SETUP` (Delta: `conda activate amber`) is unchanged.

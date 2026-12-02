@@ -10,7 +10,9 @@
 #   *.in, *.cpptraj, *.mc
 #                  trailing '# ...' comments dropped (full-line comments kept)
 #   *.sh, *.slurm  kept as-is apart from whitespace (commented-out pmemd lines matter), except
-#                  'wait' and 'set -euo pipefail' lines, which don't change the protocol
+#                  'wait' and 'set -euo pipefail' lines, which don't change the protocol, and
+#                  'module load amber/<version>', compared as 'module load amber' (legacy loaded
+#                  the default version; the new scripts pin it, LOCAL_ENV_SETUP)
 #
 # Usage: tests/golden_diff.sh [--raw] <fixture_dir> <generated_dir>
 #   --raw   exact diff, no normalization
@@ -58,7 +60,8 @@ normalize() {
             sed -e 's/\([^[:space:]#].*[^[:space:]]\)[[:space:]]\{1,\}#.*$/\1/' "$file"
             ;;
         *.sh|*.slurm)
-            grep -v -x -E '[[:space:]]*(wait|set -euo pipefail)[[:space:]]*' "$file" || true
+            { grep -v -x -E '[[:space:]]*(wait|set -euo pipefail)[[:space:]]*' "$file" || true; } |
+                sed -e 's|^\([[:space:]]*module load amber\)/[^[:space:]]*|\1|'
             ;;
         *)
             cat "$file"
