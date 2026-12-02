@@ -1,0 +1,138 @@
+#!/bin/bash
+
+# Write the AMBER equilibration inputs, processing input and run script for a system (prep/equil).
+#
+# Two rounds of constant-pressure equilibration (NPT, Langevin + Berendsen barostat, 1 atm;
+# README "Equilibration"):
+#   requil  restrained (EQUIL_RESTRAINT_MASK, 5 kcal/mol), starts from heat
+#   equil   unrestrained, starts from requil
+# Lengths and output frequencies come from EQUIL_PS / REQUIL_WRITE_PS / EQUIL_WRITE_PS.
+#
+# process_equil.cpptraj (run at the end of run_equil.sh) produces, for every system:
+#   <system>_equil_aligned.nc    autoimaged trajectory aligned on FIT_MASK
+#   <system>_equilibrated.pdb    last frame of the equilibration run (picked by cpptraj)
+#
+# Generates only; run_equil.sh is executed separately.
+#
+# Usage: prep/make_equil.sh [-f|--force] <system.conf> [out_dir]
+#   out_dir   default: prep/equil (relative to the current directory, i.e. the model directory)
+#   --force   overwrite files in an out_dir that was already generated
+
+set -euo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+
+usage() {
+    echo "Usage: $0 [-f|--force] <system.conf> [out_dir]" >&2
+    exit 2
+}
+
+force=0
+if [[ ${1:-} == -f || ${1:-} == --force ]]; then
+    force=1
+    shift
+fi
+[[ $# -ge 1 && $# -le 2 ]] || usage
+
+load_config "$1"
+out=${2:-prep/equil}
+make_stage_dir "$out" "$force" || exit 0
+
+s=$SYSTEM_NAME
+nstlim=$(steps_from_ps "$EQUIL_PS")
+nwrite_requil=$(steps_from_ps "$REQUIL_WRITE_PS")
+nwrite_equil=$(steps_from_ps "$EQUIL_WRITE_PS")
+
+# Restrained equilibration
+cat > "$out/requil.mdin" << EOF
+#Run restrained NPT equilibration
+ &cntrl
+  imin=0, ! flag to run md or minimization (p.340)
+  ntx=5,   ! option to read initial coordinates (p.341),
+  irest=0,! flag to restart a simulation anew or from a previous run (p.341)
+  ntt=3, ! temperature regulation method in thermostat scheme (Langevin) (p.345)
+  temp0=$TEMP,! reference temperature at which the system is kept (p.346)
+  gamma_ln=5.0, ! collision frequency (pg. 347)
+  dt=$DT, ! timestep in picoseconds (p.344)
+  ntc=2, ! apply bond constraints using SHAKE (p. 349)
+  ntf=2, ! force evaluation if SHAKE is not used (p. 360)
+  ntb=2,  ! apply periodic boundary conditions to non-bonded int (p.360)
+  ntp=1,  ! constant pressure dynamics (p.348)
+  iwrap = 1, ! re-center atoms (p. 369 amber 22)
+  barostat=1, ! Berendsen barostat (p.348)
+  cut=10.0, ! nonbonded cutoff in Å (p.360)
+  nstlim=$nstlim, ! ${EQUIL_PS}ps number of MD steps to be performed (p.344)
+  ntpr=$nwrite_requil, ! ${REQUIL_WRITE_PS}ps write to mdout and mdinfo files (p.342)
+  nscm=1000, ! removal of transaltional and rotational center of mass (p. 344)
+  ntwx=$nwrite_requil, ! ${REQUIL_WRITE_PS}ps write coordinates to nc file (p.342)
+  ntwr=$nwrite_requil, ! ${REQUIL_WRITE_PS}ps write to rst file
+  ntr=1, ! flag for applying potential harmonic restraints (for restrained systems) (p.343)
+  restraint_wt=5.0, ! restraint weight (p.344)
+  restraintmask='$EQUIL_RESTRAINT_MASK', ! specifies restrained atoms in system (p.344)
+/
+EOF
+
+# Unrestrained equilibration
+cat > "$out/equil.mdin" << EOF
+#Run unrestrained equilibration
+ &cntrl
+  imin=0, ! flag to run md or minimization (p.340)
+  ntx=5,   ! option to read initial coordinates (p.341),
+  irest=0,! flag to restart a simulation anew or from a previous run (p.341)
+  ntt=3, ! temperature regulation method in thermostat scheme (Langevin) (p.345)
+  temp0=$TEMP,! reference temperature at which the system is kept (p.346)
+  gamma_ln=5.0, ! collision frequency (pg. 347)
+  dt=$DT, ! timestep in picoseconds (p.344)
+  ntc=2, ! apply bond constraints using SHAKE (p. 349)
+  ntf=2, ! force evaluation if SHAKE is not used (p. 360)
+  ntb=2,  ! apply periodic boundary conditions to non-bonded int (p.360)
+  ntp=1,  ! constant pressure dynamics (p.348)
+  iwrap = 1, ! re-center atoms (p. 369 amber 22)
+  barostat=1, ! Berendsen barostat (p.348)
+  cut=10.0, ! nonbonded cutoff in Å (p.360)
+  nstlim=$nstlim, ! ${EQUIL_PS}ps number of MD steps to be performed (p.344)
+  ntpr=$nwrite_equil, ! ${EQUIL_WRITE_PS}ps write to mdout and mdinfo files (p.342)
+  nscm=1000, ! removal of transaltional and rotational center of mass (p. 344)
+  ntwx=$nwrite_equil, ! ${EQUIL_WRITE_PS}ps write coordinates to nc file (p.342)
+  ntwr=$nwrite_equil, ! ${EQUIL_WRITE_PS}ps write to rst file
+/
+EOF
+
+# cpptraj script: autoimaged, aligned equilibration trajectory + last frame as a pdb
+cat > "$out/process_equil.cpptraj" << EOF
+# 1. autoimage and align the equilibration trajectory
+parm ${s}_solvated.prmtop
+trajin ${s}_equil.nc
+
+autoimage
+rms fit $FIT_MASK
+
+trajout ${s}_equil_aligned.nc
+run
+
+# 2. last frame of the aligned trajectory as the representative structure
+clear actions
+clear trajin
+clear trajout
+trajin ${s}_equil_aligned.nc lastframe
+trajout ${s}_equilibrated.pdb pdb
+run
+EOF
+
+# Run script: requil starts from the end of heating, then process the trajectory
+{
+    echo "#!/bin/bash"
+    echo
+    echo "set -euo pipefail"
+    echo "$LOCAL_ENV_SETUP"
+    echo
+    echo "echo 'Running requil'"
+    pmemd_line requil.mdin requil heat 1
+    echo
+    echo "echo 'Running equil'"
+    pmemd_line equil.mdin equil requil 1
+    echo
+    echo "cpptraj -i process_equil.cpptraj"
+} > "$out/run_equil.sh"
+chmod +x "$out/run_equil.sh"
+
+echo "equilibration inputs written to $out (requil equil process_equil)"

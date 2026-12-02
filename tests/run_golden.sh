@@ -4,12 +4,16 @@
 # fixture contains that stage, and diff against the fixture (tests/golden_diff.sh).
 #
 # Usage: tests/run_golden.sh <stage> [ref]
-#   stage   min, heat (more stages are added as their generators are written)
+#   stage   min, heat, equil (more stages are added as their generators are written)
 #   ref     only this reference set: stage | monolithic | protein_ligand
 # Exit status: 0 = all identical, 1 = differences found
 #
-# Known, accepted differences (deferred to M5): the protein_ligand run scripts copy files to the
-# next stage and write ambpdb snapshots; the new generators don't (yet).
+# Known, accepted differences:
+#   all stages  protein_ligand run scripts copy files to the next stage and write ambpdb
+#               snapshots; the new generators don't (deferred to M5)
+#   equil       one process_equil.cpptraj for every system (legacy: combine_equil.cpptraj in the
+#               stage scripts, none in the monolithic one), and the representative pdb is the
+#               last frame via a second 'lastframe' pass (legacy: onlyframes 50 50 1)
 
 set -euo pipefail
 
@@ -27,6 +31,7 @@ only_ref=${2:-}
 case "$stage" in
     min)  generator=$repo/prep/make_min.sh ;;
     heat) generator=$repo/prep/make_heat.sh ;;
+    equil) generator=$repo/prep/make_equil.sh ;;
     *)   echo "no generator for stage: $stage" >&2; usage ;;
 esac
 

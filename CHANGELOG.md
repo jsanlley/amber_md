@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: min, heat done; next equil → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: min, heat, equil done; next prep wrapper → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -13,7 +13,6 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - `TIP3PBOX` with OPC in `run_parm_dimer.sh`.
   - `irest`/`ntx` for continued production segments.
   - Ion counts from `../calculate_salt.py`.
-  - `barostat` comment wording.
 
 ## Log
 
@@ -71,3 +70,18 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - Decision: `parm/make_parm_cov.sh` and `parm/make_parm_ncov.sh` (Javier's current edits) are M4 references, alongside the protein_ligand parm scripts.
 - `prep/make_heat.sh [-f] <system.conf> [out_dir=prep/heat]`: rheat (restrained by `HEAT_RESTRAINT_MASK`, tempi 0) → heat (tempi = TEMP), NVT Langevin. `nstlim` and the output frequency come from `HEAT_PS`/`HEAT_WRITE_PS`; rheat restarts from min5. The template and its manual comments come from the heat heredocs in `make-mdin-peptide-full-main.sh` (the stage `make_heat.sh` had none).
 - Golden: 6/6 stage + monolithic identical; protein_ligand differs only by the M5 extras. Apo heat (no legacy fixture) gives rheat mask `:1-NRES`.
+
+### 2026-12-02: M3.3 prep/make_equil.sh
+- Committed M3.2.
+- Decisions:
+  - The equilibration processing input exists to produce an autoimaged, aligned equilibration trajectory for every system, whatever the ligand or state. One file, named `process_equil.cpptraj`.
+  - The representative structure is the last frame of the equilibration run, selected by cpptraj (`trajin ... lastframe`) instead of a hard-coded `onlyframes 50 50 1`. No config key.
+- `prep/make_equil.sh [-f] <system.conf> [out_dir=prep/equil]`: requil (restrained by `EQUIL_RESTRAINT_MASK`, NPT) → equil (unrestrained), both `ntx=5, irest=0` as in legacy; `nstlim` and output frequencies from `EQUIL_PS`/`REQUIL_WRITE_PS`/`EQUIL_WRITE_PS`. `run_equil.sh` chains from heat and ends with `cpptraj -i process_equil.cpptraj`. Template from the annotated `make_equil_monomer.sh`; the `barostat=1` comment now says "Berendsen barostat" (was "thermostat"; comment only).
+- `process_equil.cpptraj`: pass 1 runs autoimage → `rms fit $FIT_MASK` → `<sys>_equil_aligned.nc`; pass 2 runs `clear actions/trajin/trajout` → `trajin <sys>_equil_aligned.nc lastframe` → `<sys>_equilibrated.pdb`.
+- Verified with cpptraj V6.4.4 (`module load amber/22`) on a toy ACE-ALA-ALA-NME/OPC system with a 5-frame trajectory where each frame is different: the PDB is byte-identical to frame 5 of the aligned trajectory and differs from frame 1.
+- Golden (`tests/run_golden.sh equil`): every requil/equil mdin and the restart chain are identical across the 3 references (including protein_ligand's 500 ps). Accepted differences:
+  - stage: `combine_equil.cpptraj` → `process_equil.cpptraj`.
+  - monolithic: the processing file and the `cpptraj` line are new.
+  - All references: the PDB comes from the `lastframe` pass.
+  - protein_ligand: the M5 extras.
+- Removed from the M6 list: the barostat comment (fixed), and protein_ligand's middle-frame PDB (replaced by the last frame).
