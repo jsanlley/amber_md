@@ -1,8 +1,10 @@
 # AMBER MD workflow
 Scripts in this directory prepare and run AMBER molecular dynamics simulations, including input and shell scripts for `pmemd.cuda`.
-The scripts write simulation and analysis files into the target project directory.
+The scripts in this repository:
+-organize a structure within a directory with the filetree described below
+-write simulation, run, and analysis scripts into the target project directory.
 
-## Output layout
+## Output layout (for a given model file using these scripts)
 ```
 model/
 ├── <structure>.pdb
@@ -37,7 +39,7 @@ model/
 ```
 
 ## Workflow
-Prepare PDB file. (prepare.sh)
+Prepare PDB file manually or using preparation script
 Create filetree. (filetree.sh)
 
 Generate model.
