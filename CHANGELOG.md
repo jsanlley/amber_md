@@ -8,8 +8,6 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - Next: M1, freeze legacy behavior (golden fixtures)
 
 ## Open decisions
-- M0: README.md and NOTES.md share the same science section (NOTES.md is a near-identical copy of README lines 62-121); decide where it lives.
-- `prod/replicas/` (README) vs `prod/1`, `prod/2`, ... (legacy `cleanup.sh`, `3-make_md.sh`): which replica layout?
 - M6 protocol fixes (each discussed before changing):
   - Restrained heat/equil masks using `&` across ranges that don't overlap (selects 0 atoms).
   - Equilibration length: 250 vs 500 ps.
@@ -30,3 +28,7 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - Committed the reorg (d739ff5).
 - Replaced `make_filetree.py` (SEEKR/qmrebind layout) with `make_filetree.sh`, which builds the README `model/` layout: idempotent, never overwrites the pdb, runs nothing. The old script was copied unchanged to `tools/make_filetree.py`.
 - Decision: the golden-fixture references are **both** the numbered stage generators in `old_md_scripts/` **and** the monolithic `prep/make-mdin-peptide-full-main.sh`. They disagree on some values (e.g. monomer ligand mask `:307` vs `:307-317`, restrained mask `:1-307` vs `$restraint & $ligand`), so each gets its own fixture set and config. The new generators have to reproduce both, using only config values.
+
+### 2026-12-02: M0 docs + replica layout
+- Combined README.md and NOTES.md into README.md. NOTES.md had no content of its own, so it was removed. The two duplicated covalent/non-covalent parameterization paragraphs were merged into one, with no information lost.
+- Decision: replicas live in `prod/1..N`, matching the legacy scripts. README layout updated; `make_filetree.sh` takes an optional `n_replicas` (default 3, as in `cleanup.sh` and the processing loops).

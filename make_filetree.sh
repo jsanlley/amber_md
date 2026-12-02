@@ -7,7 +7,7 @@
 #   <structure>.pdb
 #   parm/          antechamber/ (if a ligand is present), tleap/ (topology files)
 #   prep/          min/, heat/, equil/
-#   prod/          replicas/
+#   prod/          1/ .. N/ (one directory per replica)
 #   processed/     clustered/ (MDance output)
 #   network/       distmat/, covarmat/, mimat/, wisp/
 #
@@ -18,13 +18,14 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: $0 <structure.pdb> [model_dir]" >&2
+    echo "Usage: $0 <structure.pdb> [model_dir] [n_replicas]" >&2
     echo "  structure.pdb  prepared pdb (hydrogens, caps, ligand naming; see README 'Input structure')" >&2
     echo "  model_dir      directory to create (default: pdb name without .pdb)" >&2
+    echo "  n_replicas     number of production replicas, prod/1..N (default: 3)" >&2
     exit 2
 }
 
-[[ $# -ge 1 && $# -le 2 ]] || usage
+[[ $# -ge 1 && $# -le 3 ]] || usage
 
 pdb=$1
 [[ -f $pdb ]] || { echo "pdb file not found: $pdb" >&2; exit 2; }
@@ -32,6 +33,8 @@ pdb=$1
 
 structure=$(basename "$pdb" .pdb)
 model=${2:-$structure}
+n_replicas=${3:-3}
+[[ $n_replicas =~ ^[1-9][0-9]*$ ]] || { echo "n_replicas must be a positive integer: $n_replicas" >&2; exit 2; }
 
 # Stage directories (relative to the model directory)
 stage_dirs=(
@@ -40,13 +43,17 @@ stage_dirs=(
     prep/min
     prep/heat
     prep/equil
-    prod/replicas
     processed/clustered         # MDance output
     network/distmat             # distance coefficient matrix
     network/covarmat            # covariance coefficient matrix
     network/mimat               # mutual information matrix
     network/wisp                # WISP inputs and outputs
 )
+
+# Production replicas: prod/1 .. prod/N
+for ((rep = 1; rep <= n_replicas; rep++)); do
+    stage_dirs+=("prod/$rep")
+done
 
 for dir in "${stage_dirs[@]}"; do
     if [[ -d $model/$dir ]]; then

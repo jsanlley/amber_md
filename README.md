@@ -19,7 +19,7 @@ model/
 │   └── equil/
 ├── prod/
 │   ├── run_prod.sh
-│   └── replicas/
+│   └── 1..N/              # One directory per replica
 ├── processed/
 │   ├── <system>.prmtop    # Solvated and/or dry topology
 │   ├── <trajectory>.nc   # Solvated/dry, resolution, and frame variants
@@ -40,7 +40,7 @@ model/
 
 ## Workflow
 Prepare PDB file manually or using preparation script
-Create filetree. (filetree.sh)
+Create filetree. (make_filetree.sh)
 
 Generate model.
 Parametrizate small molecule/model amino acids if necessary (run_parm.sh)
@@ -64,14 +64,10 @@ A prepared PDB should have:
 - **Apo:** no small molecule is present; skip ligand parameterization.
 - **Holo:** parameterize the covalent or non-covalent ligand as appropriate.
 
-For covalent parameterization, the current workflow notes describe extracting the ligand and residue from the structure, modeling the ligand in caps, and creating an MC file with antechamber and a custom amino acid. The notes state that this does not change the residue index.
+### Covalent and non-covalent parametrization
+For covalent parameterization, the current workflow extracts the ligand and corresponding residue from the structure, modeling the caps at the N and C termini of the amino acid, and creating an MC file with antechamber as a custom amino acid. The noncanonical amino acid will have the name of the ligand and will be incorporated into the structure. This does not change the residue index.
 
 For non-covalent parameterization, antechamber creates a custom molecule that is added at the end of the system, increasing the residue index by one.
-
-### Covalent and non-covalent parametrization
-For covalent parameterization, the current workflow extracts the ligand and corresponding residue from the structure, modeling the caps at the N and C termini of the amino acid, and creating an MC file with antechamber as a custom amino acid. The noncanonical amino acid will have the name of the ligand and will be incorporated into the structure.
-
-For non-covalent parameterization, antechamber creates a custom molecule.
 
 ### Mutations and residue indices (notes)
 Residue-index adjustments are needed to map mutated-system indices back to the original structure for downstream analysis. The current workflow notes specify:
