@@ -5,7 +5,7 @@
 #
 # Usage: tests/run_golden.sh <stage> [ref]
 #   stage   min, heat, equil, prod, build (parm/write_build.sh), parm_ncov (parm/make_parm_ncov.sh),
-#           or prep (prep/make_prep.sh: min+heat+equil in one run, each
+#           parm_cov (parm/make_parm_cov.sh), or prep (prep/make_prep.sh: min+heat+equil in one run, each
 #           compared with its own fixture; more stages are added as their generators are written)
 #   ref     only this reference set: stage | monolithic | protein_ligand
 # Exit status: 0 = all identical, 1 = differences found
@@ -24,6 +24,11 @@
 #   parm_ncov   only the ligand parametrization inputs are compared: antechamber/run_antechamber.sh
 #               with the legacy antechamber/run_parm.sh, antechamber/tleap_lib.in with the legacy
 #               tleap/parm_tleap.in (the build input is checked by 'build')
+#   parm_cov    the .mc template (written when no .mc exists) with the legacy LIG_capped.mc, and
+#               antechamber/run_antechamber.sh with the legacy antechamber/run_parm.sh. Accepted:
+#               'module load amber' and the cp to ../tleap are in run_parm.sh; the DU grep is a
+#               check that stops (or a fix with LIGAND_DU_TYPE); echo lines; parmchk2 reads the
+#               .ac as before, with the frcmods in LIGAND_FRCMODS order
 
 set -euo pipefail
 
@@ -46,6 +51,7 @@ case "$stage" in
     prod)  generator=$repo/prod/make_prod.sh;  substages=(.) ;;
     build) generator=$repo/parm/write_build.sh; substages=(.) ;;
     parm_ncov) generator=$repo/parm/make_parm_ncov.sh; substages=(.) ;;
+    parm_cov)  generator=$repo/parm/make_parm_cov.sh;  substages=(.) ;;
     prep)  generator=$repo/prep/make_prep.sh;  substages=(min heat equil) ;;
     *)     echo "no generator for stage: $stage" >&2; usage ;;
 esac
@@ -123,6 +129,29 @@ if [[ $stage == parm_ncov ]]; then
         cp "$fx/antechamber/run_parm.sh" "$tmp/fixture/run_antechamber.sh"
         cp "$fx/tleap/parm_tleap.in" "$tmp/fixture/tleap_lib.in"
         cp "$model/parm/antechamber/run_antechamber.sh" "$model/parm/antechamber/tleap_lib.in" "$tmp/generated/"
+        if ! bash "$tests/golden_diff.sh" "$tmp/fixture" "$tmp/generated" | sed 's/^/  /'; then
+            status=1
+        fi
+    done
+    exit $status
+fi
+
+# parm_cov: first run without a .mc (writes the template and stops), then generate
+if [[ $stage == parm_cov ]]; then
+    status=0
+    for conf in "$tests"/configs/protein_ligand/covalent.conf; do
+        [[ -n $only_ref && $only_ref != protein_ligand ]] && continue
+        fx=$tests/fixtures/protein_ligand/covalent/parm/antechamber
+        echo "== protein_ligand/covalent"
+        model=$tmp/model
+        mkdir -p "$model/parm/tleap" "$model/parm/antechamber" "$tmp/fixture" "$tmp/generated"
+        ( cd "$model" && touch sys.pdb LIG_capped.pdb
+          bash "$generator" "$conf" > /dev/null 2>&1 || true      # template .mc only
+          cp LIG_capped.mc "$tmp/generated/"
+          bash "$generator" "$conf" > /dev/null )
+        cp "$fx/LIG_capped.mc" "$tmp/fixture/LIG_capped.mc"
+        cp "$fx/run_parm.sh" "$tmp/fixture/run_antechamber.sh"
+        cp "$model/parm/antechamber/run_antechamber.sh" "$tmp/generated/"
         if ! bash "$tests/golden_diff.sh" "$tmp/fixture" "$tmp/generated" | sed 's/^/  /'; then
             status=1
         fi

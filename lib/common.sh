@@ -91,8 +91,11 @@ load_config() {
 # old_md_scripts/0-parm/old_protein*/1-make_parm.sh):
 #   noncovalent  LIGAND_PDB=<LIG>.pdb (antechamber input),
 #                LIGAND_FRCMOD=<LIG>.frcmod, LIGAND_LIB=<LIG>.lib
-#   covalent     LIGAND_PDB=<LIG>_capped.pdb, LIGAND_PREPIN=<LIG>_capped.prepin,
-#                LIGAND_FRCMODS="<LIG>_capped_ff19SB.frcmod <LIG>_capped_gaff.frcmod" (load order)
+#   covalent     LIGAND_PDB=<LIG>_capped.pdb (capped custom amino acid); the other files are
+#                named from its prefix (LIGAND_PDB without .pdb, e.g. LIG_capped):
+#                LIGAND_MC=<prefix>.mc, LIGAND_PREPIN=<prefix>.prepin,
+#                LIGAND_FRCMODS="<prefix>_gaff.frcmod <prefix>_ff19SB.frcmod" (load order: the
+#                later file wins for parameters in both)
 derive_defaults() {
     : "${PROTEIN_MASK:=:1-$NRES}"
 
@@ -124,8 +127,10 @@ derive_defaults() {
             ;;
         covalent)
             : "${LIGAND_PDB:=${LIGAND_NAME}_capped.pdb}"
-            : "${LIGAND_PREPIN:=${LIGAND_NAME}_capped.prepin}"
-            : "${LIGAND_FRCMODS:=${LIGAND_NAME}_capped_ff19SB.frcmod ${LIGAND_NAME}_capped_gaff.frcmod}"
+            local prefix=${LIGAND_PDB%.pdb}
+            : "${LIGAND_MC:=$prefix.mc}"
+            : "${LIGAND_PREPIN:=$prefix.prepin}"
+            : "${LIGAND_FRCMODS:=${prefix}_gaff.frcmod ${prefix}_ff19SB.frcmod}"
             ;;
     esac
 

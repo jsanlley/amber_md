@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh done; next M4.5 make_parm_cov.sh → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete (open: AMBER version) → prep wrapper → prod → tleap
 
 ## Open decisions
 - **AMBER version for the parm stage (M4.3 finding):** `LOCAL_ENV_SETUP="module load amber"` loads amber/26 here, not amber/22. AmberTools 26 `solvateoct` builds a ~15% smaller box for the same input (toy peptide: 36,422 vs 42,632 Å³), which changes the calculated salt count. Pin `module load amber/22`, or accept 26? Not a force field difference: both versions load identical ff19SB (`parm19.dat`, `frcmod.ff19SB`, `amino19.lib`) and OPC (`leaprc.water.opc`, `frcmod.opc`, `frcmod.ionslm_126_opc`) files, and the OPCBOX entry is identical. The difference is tleap's octahedron fit: the "diagonal cut criterion" scale factor is 1.202 in amber/22 vs 1.046 in amber/26.
@@ -161,3 +161,24 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - antechamber/sqm AM1-BCC (8 s) → parmchk2 → lib → test solvation (V = 58,160 Å³, q = −1.002: the AM1-BCC sum isn't an exact integer, and rounding handles it) → 5 pairs + 1 Na+ → build.
   - All tleap runs had 0 errors.
 - Same as legacy: `run_antechamber.sh` doesn't stop when antechamber fails. A failure is caught at the next step, because `tleap_lib.in` then fails `check_tleap`.
+
+### 2026-12-02: M4.5 parm/make_parm_cov.sh
+- Committed M4.4 (0d7c5af).
+- Decisions (Javier):
+  - `LIGAND_FRCMODS` default order is **gaff, then ff19SB**; the later file wins for parameters in both.
+  - The `_ff19SB.frcmod` comes from `parmchk2 -a Y -p parm19.dat` (new key `LIGAND_PARMCHK_PARM`, default `parm19.dat`; legacy used `parm10.dat`).
+  - DU atoms: new key `LIGAND_DU_TYPE`. If it's set, DU is replaced in the atom-type column only; if not, `run_antechamber.sh` stops and lists the DU atoms.
+- Covalent file names now come from the prefix of `LIGAND_PDB` (default `<LIG>_capped.pdb`): `LIGAND_MC`, `LIGAND_PREPIN` and `LIGAND_FRCMODS` (`lib/common.sh`). The residue name stays `LIGAND_NAME`.
+- `tests/configs/protein_ligand/covalent.conf` sets its legacy `LIGAND_FRCMODS` order and `parm10.dat`.
+- `parm/make_parm_cov.sh [-f] <system.conf> [parm_dir=parm]`:
+  - If `LIGAND_MC` is missing, it writes the legacy `.mc` template to the model directory and stops, asking for the OMIT_NAME cap atoms to be edited.
+  - Otherwise it writes `antechamber/run_antechamber.sh`, which runs with `set -euo pipefail`: CONECT strip → `antechamber -at amber -rn $LIG -nc $LIGAND_CHARGE -c bcc` → DU check/fix (`<prefix>_<type>.ac`) → prepgen → parmchk2 gaff + `-a Y -p $LIGAND_PARMCHK_PARM`.
+  - `run_parm.sh` runs: PART 2 → PART 3 (prepin + frcmods copied to `tleap/`) → shared PART 1 + 4.
+  - It stops if `LIGAND_PREPIN`/`LIGAND_FRCMODS` aren't the files it generates.
+- Golden (`tests/run_golden.sh parm_cov`): the `.mc` template is identical to legacy `LIG_capped.mc`. In `run_antechamber.sh`, the antechamber/prepgen/parmchk2 commands are identical to legacy `run_parm.sh`. Accepted differences: `module load` and the `cp` lines moved to `run_parm.sh`; DU grep → check/fix; echo lines.
+- Real test (amber/22, scratchpad; inputs copied read-only from Javier's tutorial `learning/tutorials/nirm-parm-amber/mpro_nirm/nirm_capped_ff19SB`, nirmatrelvir 4WI on MPro Cys145, 306 residues). The full `run_parm.sh` took 6 min 47 s.
+  - `.ac`, `_N2.ac` (N5: DU → N2), `.prepin`, `_gaff.frcmod` and `_ff19SB.frcmod` are **byte-identical** to the tutorial's.
+  - The test solvation volume (567,531.587 Å³) is identical to the tutorial's leap.log, with net charge −4 → **51** pairs + 4 Na+. The tutorial had 53 pairs hand-entered; 51.27 before rounding.
+  - With the tutorial's choices (ff19SB → gaff order, 53/53/4, unit `pdb`), the build prmtop is identical to the tutorial's `mpro_nirm_solvated.prmtop` apart from `%VERSION` (65,847 atoms).
+  - Without `LIGAND_DU_TYPE`, `run_antechamber.sh` stops listing N5.
+- Note: `data/mpro/.../mpro_nirm_monomer/nrm_145` (residue NRM, caps C27…/N7…) is a different preparation from the tutorial's, and its `.mc` isn't on disk.
