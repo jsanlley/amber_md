@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input done; next M4.2 test solvation + ion calculation → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation done; next M4.3 make_parm_apo.sh → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -112,3 +112,15 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - New config keys: `SALT_CONC=0.150` (defaults.conf) and `PDB` (derived default `<SYSTEM_NAME>.pdb`).
 - Golden (`tests/run_golden.sh build`): the 5 legacy `1-prep/make_prep_*.sh` inputs (monomer, dimer, apo_dimer, customaa monomer/dimer) are identical. protein_ligand differs only by the accepted `check pdb` line (noncovalent) and missing `quit` (covalent).
 - Real tleap (amber/22) on a toy ACE-ALA-GLU-ALA-NME peptide: the generated build runs with 0 errors and writes `toy_solvated.{lib,prmtop,inpcrd,pdb}`.
+
+### 2026-12-02: M4.2 test solvation + parm/calc_ions.sh
+- Committed M4.1 (6858568).
+- `lib/tleap.sh`: new `tleap_solvate_test`, which writes the whole test solvation input: the same sources, ligand loads, `loadpdb` and `solvateoct` as the build, plus `charge`; no ions, nothing saved. It depends only on the config, so `make_parm_*.sh` (M4.3+) write it at generation time.
+- `parm/calc_ions.sh <system.conf> <tleap output|leap.log>` reads the **last** `Total unperturbed charge:` and `Volume: … A^3` lines (leap.log is appended to on every run). Results:
+  - `N_salt = round(V × 1e-27 × SALT_CONC × N_A)`.
+  - Neutralizing ions from the rounded charge: Na+ for q < 0, Cl- for q > 0.
+  - stderr: the volume, charge and counts; also the config's ion keys if set, since write_build.sh uses those instead.
+  - stdout: the `write_build.sh` options: `ions=$(parm/calc_ions.sh conf out); parm/write_build.sh $ions conf`.
+  - It stops with an error if either line is missing.
+- Real tleap (amber/22) on the toy peptide: test solvation → V = 42632.229 Å³, q = −1 → 4 salt pairs + 1 Na+. Fed into write_build, the build runs with 0 errors and places 9 ions.
+- Hand-written logs: V = 575,700 Å³, q = −4 → 52 + 4 Na+; q = −3.9999 → 4 Na+; q = +2.0001 → 2 Cl-; SALT_CONC = 0.100 → 35. Before rounding, the counts match the `../calculate_salt.py` formula (52.0042, 3.8511). The script itself can't run here: no scipy in the default python3.

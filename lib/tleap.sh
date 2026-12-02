@@ -9,6 +9,8 @@
 #   tleap_sources        leaprc lines (ligand FF, water model, protein FF)
 #   tleap_ligand_loads   ligand parameter files for LIGAND_MODE (nothing for apo systems)
 #   tleap_load_solvate   loadpdb + solvateoct (truncated octahedron, BOX_PAD Å, iso)
+#   tleap_solvate_test   the whole test solvation input (no ions, nothing saved): its output gives
+#                        the box volume and net charge for parm/calc_ions.sh
 
 tleap_sources() {
     echo "source leaprc.$FF_LIGAND"
@@ -37,4 +39,18 @@ tleap_ligand_loads() {
 tleap_load_solvate() {
     echo "$LEAP_UNIT = loadpdb $PDB"
     echo "solvateoct $LEAP_UNIT $WATER_BOX $BOX_PAD iso"
+}
+
+# Test solvation: same force fields, ligand parameters and box as the build, without ions.
+# 'charge' prints the net charge of the solute; solvateoct prints the box volume.
+tleap_solvate_test() {
+    tleap_sources
+    echo
+    tleap_ligand_loads
+    echo
+    echo "$LEAP_UNIT = loadpdb $PDB"
+    echo "charge $LEAP_UNIT"
+    echo "solvateoct $LEAP_UNIT $WATER_BOX $BOX_PAD iso"
+    echo
+    echo "quit"
 }
