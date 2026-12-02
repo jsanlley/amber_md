@@ -89,8 +89,9 @@ load_config() {
 #   PDB                   <SYSTEM_NAME>.pdb          (structure loaded by tleap)
 # Ligand parameter files loaded by tleap (names as written by the protein_ligand parm scripts,
 # old_md_scripts/0-parm/old_protein*/1-make_parm.sh):
-#   noncovalent  LIGAND_FRCMOD=<LIG>.frcmod, LIGAND_LIB=<LIG>.lib
-#   covalent     LIGAND_PREPIN=<LIG>_capped.prepin,
+#   noncovalent  LIGAND_PDB=<LIG>.pdb (antechamber input),
+#                LIGAND_FRCMOD=<LIG>.frcmod, LIGAND_LIB=<LIG>.lib
+#   covalent     LIGAND_PDB=<LIG>_capped.pdb, LIGAND_PREPIN=<LIG>_capped.prepin,
 #                LIGAND_FRCMODS="<LIG>_capped_ff19SB.frcmod <LIG>_capped_gaff.frcmod" (load order)
 derive_defaults() {
     : "${PROTEIN_MASK:=:1-$NRES}"
@@ -117,10 +118,12 @@ derive_defaults() {
 
     case "$LIGAND_MODE" in
         noncovalent)
+            : "${LIGAND_PDB:=$LIGAND_NAME.pdb}"
             : "${LIGAND_FRCMOD:=$LIGAND_NAME.frcmod}"
             : "${LIGAND_LIB:=$LIGAND_NAME.lib}"
             ;;
         covalent)
+            : "${LIGAND_PDB:=${LIGAND_NAME}_capped.pdb}"
             : "${LIGAND_PREPIN:=${LIGAND_NAME}_capped.prepin}"
             : "${LIGAND_FRCMODS:=${LIGAND_NAME}_capped_ff19SB.frcmod ${LIGAND_NAME}_capped_gaff.frcmod}"
             ;;

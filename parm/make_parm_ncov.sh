@@ -1,61 +1,110 @@
 #!/bin/bash
 
-# PART 1: OBTAIN VARIABLES
-$salt=calculate-salt.sh  # number obtained from running this script will be used as the tleap input.
-$charge=calculate-charge.sh
+# Write the parm stage for a protein with a noncovalent ligand (LIGAND_MODE=noncovalent):
+# ligand parametrization, then the solvated system build.
+#
+#   parm/antechamber/<LIGAND_PDB>          copy of the ligand structure (with hydrogens)
+#   parm/antechamber/run_antechamber.sh    antechamber (AM1-BCC charges, GAFF types) -> mol2,
+#                                          parmchk2 -> frcmod
+#   parm/antechamber/tleap_lib.in          ligand library (.lib) from the mol2 + frcmod
+#   parm/tleap/<PDB>                       copy of the model structure (protein + ligand)
+#   parm/tleap/tleap_solvate_test.in       test solvation (no ions): box volume + net charge
+#   parm/run_parm.sh                       runs, in order:
+#       PART 2  PARAMETRIZE LIGAND         run_antechamber.sh
+#       PART 3  GENERATE LIGAND FILES      tleap_lib.in; frcmod + lib copied to parm/tleap
+#       PART 1  test solvation -> parm/calc_ions.sh (salt from box volume, neutralizing ions
+#               from the net charge, ligand included)
+#       PART 4  parm/write_build.sh -> tleap build -> <system>_solvated.{lib,prmtop,inpcrd,pdb}
+#
+# The ligand PDB and the model PDB are prepared by hand (README "Input structure"): the ligand
+# residue in the model PDB must be named LIGAND_NAME, with the same atom names as LIGAND_PDB.
+#
+# Generates only; run parm/run_parm.sh separately. run_parm.sh calls the amber_md scripts and
+# the system config by their absolute paths, as they are at generation time.
+#
+# Usage: parm/make_parm_ncov.sh [-f|--force] <system.conf> [parm_dir]
+#   parm_dir  default: parm (relative to the current directory, i.e. the model directory,
+#             which holds the PDB files, see make_filetree.sh)
+#   --force   overwrite files in a parm_dir that was already generated
+
+set -euo pipefail
+source "$(dirname "$0")/../lib/common.sh"
+source "$(dirname "$0")/../lib/tleap.sh"
+
+usage() {
+    echo "Usage: $0 [-f|--force] <system.conf> [parm_dir]" >&2
+    exit 2
+}
+
+force=0
+if [[ ${1:-} == -f || ${1:-} == --force ]]; then
+    force=1
+    shift
+fi
+[[ $# -ge 1 && $# -le 2 ]] || usage
+
+load_config "$1"
+conf=$(realpath "$1")
+parm=${2:-parm}
+
+[[ $LIGAND_MODE == noncovalent ]] ||
+    die "LIGAND_MODE=$LIGAND_MODE: use parm/make_parm_apo.sh (none) or parm/make_parm_cov.sh (covalent)"
+require_int LIGAND_CHARGE "${LIGAND_CHARGE#-}"
+parm_check_file PDB "$PDB"
+parm_check_file LIGAND_PDB "$LIGAND_PDB"
+
+make_stage_dir "$parm/tleap" "$force" || exit 0
+make_stage_dir "$parm/antechamber" "$force" || exit 0
+
+lig=$LIGAND_NAME
+ante=$parm/antechamber
+cp "$LIGAND_PDB" "$ante/$LIGAND_PDB"
 
 #PART 2: PARAMETRIZE LIGAND
-cat > run_antechamber.sh << EOF
+cat > "$ante/run_antechamber.sh" << EOF
 #!/bin/bash
 
 echo 'Running antechamber...'
-antechamber -i $2.pdb -fi pdb -o $2.mol2 -fo mol2 -c bcc -s 0 -nc 0
-wait
+antechamber -i $LIGAND_PDB -fi pdb -o $lig.mol2 -fo mol2 -c bcc -s 0 -nc $LIGAND_CHARGE -rn $lig -at $FF_LIGAND
 
-echo 'Generating prepin files using parmchk2...'
-parmchk2 -i $2.mol2 -f mol2 -o $2.frcmod
+echo 'Running parmchk2...'
+parmchk2 -i $lig.mol2 -f mol2 -o $LIGAND_FRCMOD
 echo 'Done!'
-wait
 EOF
 
 #PART 3: GENERATE LIGAND FILES (.lib)
-cat > tleap_lib.in << EOF
-source leaprc.protein.ff19SB
-source leaprc.gaff
+cat > "$ante/tleap_lib.in" << EOF
+source leaprc.protein.$FF_PROTEIN
+source leaprc.$FF_LIGAND
 
-loadamberparams $2.frcmod
-$2 = loadmol2 $2.mol2
-
-saveoff $2 $2.lib
-saveamberparm $2 $2.prmtop $2.rst7
+loadamberparams $LIGAND_FRCMOD
+$lig = loadmol2 $lig.mol2
+check
+saveoff $lig $LIGAND_LIB
+saveamberparm $lig $lig.prmtop $lig.inpcrd
 quit
 EOF
 
-#PART 4: Prepare ligand-bound model
-cat > tleap_build.in << EOF
-source leaprc.gaff
-source leaprc.water.opc
-source leaprc.protein.ff19SB
+#PART 1 + 4: test solvation and build inputs (lib/tleap.sh)
+parm_write_tleap "$parm"
 
-loadamberparams $2.frcmod
-loadoff $2.lib
+{
+    run_parm_header "$conf"
+    cat << EOF
 
-MPRO = loadpdb $1.pdb
-solvateoct MPRO OPCBOX 10 iso
+# PART 2: PARAMETRIZE LIGAND
+cd antechamber
+bash run_antechamber.sh
 
-addionsrand MPRO Na+ $salt Cl- $salt           #0.150M salt conc, default for this protein
-addionsrand MPRO Na+ $charge
-
-saveoff MPRO $1_solvated.lib                     #save off files
-saveamberparm MPRO $1_solvated.prmtop $1_solvated.inpcrd       #save parm
-savepdb MPRO $1_solvated.pdb                           #save pdb
-
-quit
+# PART 3: GENERATE LIGAND FILES (.lib)
+echo 'Generating ligand library...'
+tleap -f tleap_lib.in > tleap_lib.out
+check_tleap tleap_lib.out
+cp $LIGAND_FRCMOD $LIGAND_LIB ../tleap/
+cd ..
 EOF
+    run_parm_build
+} > "$parm/run_parm.sh"
+chmod +x "$parm/run_parm.sh"
 
-#load amber
-module load amber
-. run_antechamber.sh
-tleap -f tleap_lib.in
-tleap -f tleap_build.in
-
+echo "parm stage written to $parm (noncovalent $lig: parametrization + test solvation + build); run: $parm/run_parm.sh"

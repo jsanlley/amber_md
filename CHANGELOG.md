@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh done; next M4.4 make_parm_ncov.sh → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh done; next M4.5 make_parm_cov.sh → prep wrapper → prod → tleap
 
 ## Open decisions
 - **AMBER version for the parm stage (M4.3 finding):** `LOCAL_ENV_SETUP="module load amber"` loads amber/26 here, not amber/22. AmberTools 26 `solvateoct` builds a ~15% smaller box for the same input (toy peptide: 36,422 vs 42,632 Å³), which changes the calculated salt count. Pin `module load amber/22`, or accept 26? Not a force field difference: both versions load identical ff19SB (`parm19.dat`, `frcmod.ff19SB`, `amino19.lib`) and OPC (`leaprc.water.opc`, `frcmod.opc`, `frcmod.ionslm_126_opc`) files, and the OPCBOX entry is identical. The difference is tleap's octahedron fit: the "diagonal cut criterion" scale factor is 1.202 in amber/22 vs 1.046 in amber/26.
@@ -139,3 +139,25 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - The amber_md scripts and the config are called by absolute paths taken at generation time.
 - Toy peptide (filetree-built model folder, scratchpad): run_parm.sh writes `toy_solvated.{lib,prmtop,inpcrd,pdb}` with 0 errors and prints the counts. The rerun skips, the wrong `LIGAND_MODE` stops with an error, and so does a missing PDB.
 - Finding: default `module load amber` = amber/26, whose `solvateoct` box differs from amber/22's (see Open decisions).
+
+### 2026-12-02: M4.4 parm/make_parm_ncov.sh
+- Committed M4.3 (016ca7f). Javier's drafts of `parm/make_parm_{cov,ncov}.sh` are in history (9f8e935).
+- `lib/tleap.sh`: new pieces shared by the `make_parm_*.sh` scripts:
+  - `parm_check_file`: a config key must name a file in the model directory.
+  - `parm_write_tleap`: copies the PDB and writes the test solvation input.
+  - `run_parm_header`: start of `run_parm.sh` (environment, paths, `check_tleap`); `run_parm.sh` now starts in `parm/`.
+  - `run_parm_build`: PART 1 + 4, in `parm/tleap`.
+- `make_parm_apo.sh` now uses these. Its `run_parm.sh` gains a `cd tleap` before PART 1; otherwise the same.
+- New config keys:
+  - `LIGAND_CHARGE=0` (defaults.conf; antechamber `-nc`).
+  - `LIGAND_PDB`, derived: `<LIG>.pdb` for noncovalent, `<LIG>_capped.pdb` for covalent.
+- `parm/make_parm_ncov.sh [-f] <system.conf> [parm_dir=parm]` replaces Javier's draft and keeps its PART 1–4 structure. It writes:
+  - `antechamber/run_antechamber.sh`: antechamber `-c bcc -s 0 -nc $LIGAND_CHARGE -rn $LIG -at $FF_LIGAND` → mol2; parmchk2 → frcmod.
+  - `antechamber/tleap_lib.in`: ligand `.lib`.
+  - The PDB copies and `run_parm.sh`, which runs: PART 2 → PART 3 (frcmod + lib copied to `parm/tleap`) → PART 1 → PART 4.
+- Content follows legacy `1-make_parm.sh`, where it differs from the draft: `-rn`/`-at`, the parmchk2 echo, and `check` + `.inpcrd` in the lib input. File names follow the draft.
+- Golden (`tests/run_golden.sh parm_ncov`): identical to the legacy `antechamber/run_parm.sh` and `tleap/parm_tleap.in`. Raw diff: only the legacy `wait`.
+- Real run (amber/22, scratchpad): toy peptide + efavirenz (AmberTools `test/antechamber/sustiva`, renamed LIG, shifted 15 Å).
+  - antechamber/sqm AM1-BCC (8 s) → parmchk2 → lib → test solvation (V = 58,160 Å³, q = −1.002: the AM1-BCC sum isn't an exact integer, and rounding handles it) → 5 pairs + 1 Na+ → build.
+  - All tleap runs had 0 errors.
+- Same as legacy: `run_antechamber.sh` doesn't stop when antechamber fails. A failure is caught at the next step, because `tleap_lib.in` then fails `check_tleap`.

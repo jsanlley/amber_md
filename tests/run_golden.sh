@@ -4,7 +4,8 @@
 # fixture contains that stage, and diff against the fixture (tests/golden_diff.sh).
 #
 # Usage: tests/run_golden.sh <stage> [ref]
-#   stage   min, heat, equil, prod, build (parm/write_build.sh), or prep (prep/make_prep.sh: min+heat+equil in one run, each
+#   stage   min, heat, equil, prod, build (parm/write_build.sh), parm_ncov (parm/make_parm_ncov.sh),
+#           or prep (prep/make_prep.sh: min+heat+equil in one run, each
 #           compared with its own fixture; more stages are added as their generators are written)
 #   ref     only this reference set: stage | monolithic | protein_ligand
 # Exit status: 0 = all identical, 1 = differences found
@@ -20,6 +21,9 @@
 #               its fixture is assembled from prod/1 + that file); process_prod.cpptraj (M5)
 #   build       legacy tleap inputs are compared as tleap_build.in; protein_ligand noncovalent has
 #               an extra 'check pdb' line, the covalent one has no 'quit'
+#   parm_ncov   only the ligand parametrization inputs are compared: antechamber/run_antechamber.sh
+#               with the legacy antechamber/run_parm.sh, antechamber/tleap_lib.in with the legacy
+#               tleap/parm_tleap.in (the build input is checked by 'build')
 
 set -euo pipefail
 
@@ -41,6 +45,7 @@ case "$stage" in
     equil) generator=$repo/prep/make_equil.sh; substages=(.) ;;
     prod)  generator=$repo/prod/make_prod.sh;  substages=(.) ;;
     build) generator=$repo/parm/write_build.sh; substages=(.) ;;
+    parm_ncov) generator=$repo/parm/make_parm_ncov.sh; substages=(.) ;;
     prep)  generator=$repo/prep/make_prep.sh;  substages=(min heat equil) ;;
     *)     echo "no generator for stage: $stage" >&2; usage ;;
 esac
@@ -103,6 +108,27 @@ fixture_stage() {
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+
+# parm_ncov: the generator reads the PDB files from the model directory (its current directory)
+# and writes several files; only the ligand parametrization inputs have legacy counterparts
+if [[ $stage == parm_ncov ]]; then
+    status=0
+    for conf in "$tests"/configs/protein_ligand/noncovalent.conf; do
+        [[ -n $only_ref && $only_ref != protein_ligand ]] && continue
+        fx=$tests/fixtures/protein_ligand/noncovalent/parm
+        echo "== protein_ligand/noncovalent"
+        model=$tmp/model
+        mkdir -p "$model/parm/tleap" "$model/parm/antechamber" "$tmp/fixture" "$tmp/generated"
+        ( cd "$model" && touch sys.pdb LIG.pdb && bash "$generator" "$conf" > /dev/null )
+        cp "$fx/antechamber/run_parm.sh" "$tmp/fixture/run_antechamber.sh"
+        cp "$fx/tleap/parm_tleap.in" "$tmp/fixture/tleap_lib.in"
+        cp "$model/parm/antechamber/run_antechamber.sh" "$model/parm/antechamber/tleap_lib.in" "$tmp/generated/"
+        if ! bash "$tests/golden_diff.sh" "$tmp/fixture" "$tmp/generated" | sed 's/^/  /'; then
+            status=1
+        fi
+    done
+    exit $status
+fi
 
 status=0
 for conf in "$tests"/configs/*/*.conf; do

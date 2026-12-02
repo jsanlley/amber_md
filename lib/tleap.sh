@@ -54,3 +54,62 @@ tleap_solvate_test() {
     echo
     echo "quit"
 }
+
+# ---------------------------------------------------------------------------------------------
+# Pieces shared by parm/make_parm_{apo,ncov,cov}.sh
+#
+#   parm_check_file <key> <file>   the file named by a config key must be a plain file name in
+#                                  the current (model) directory
+#   parm_write_tleap <parm_dir>    copies PDB into <parm_dir>/tleap and writes the test solvation
+#   run_parm_header <conf>         start of run_parm.sh: environment, paths, check_tleap
+#   run_parm_build                 PART 1 + PART 4 of run_parm.sh, run in parm/tleap:
+#                                  test solvation -> ion counts -> build
+# The generated run_parm.sh starts in the parm directory; a mode-specific block (PART 2-3,
+# ligand parametrization) goes between the header and the build, and must end back there.
+
+parm_check_file() {
+    [[ $2 != */* ]] || die "$1 must be a file name in the model directory: $2"
+    [[ -f $2 ]] || die "$1 not found in the current (model) directory: $2"
+}
+
+parm_write_tleap() {
+    cp "$PDB" "$1/tleap/$PDB"
+    tleap_solvate_test > "$1/tleap/tleap_solvate_test.in"
+}
+
+run_parm_header() {
+    cat << RUN
+#!/bin/bash
+
+set -euo pipefail
+$LOCAL_ENV_SETUP
+
+amber_md=$AMBER_MD_ROOT
+conf=$1
+cd "\$(dirname "\$0")"
+
+# tleap exits 0 even when the input has errors: check its summary line
+check_tleap() {
+    grep -q "Errors = 0;" "\$1" || { echo "tleap reported errors, see \$1" >&2; exit 1; }
+}
+RUN
+}
+
+run_parm_build() {
+    cat << 'RUN'
+
+# PART 1: test solvation -> box volume and net charge -> ion counts
+cd tleap
+echo 'Running test solvation...'
+tleap -f tleap_solvate_test.in > tleap_solvate_test.out
+check_tleap tleap_solvate_test.out
+ions=$(bash "$amber_md/parm/calc_ions.sh" "$conf" tleap_solvate_test.out)
+
+# PART 4: build the solvated system
+echo 'Building solvated system...'
+bash "$amber_md/parm/write_build.sh" --force $ions "$conf" .
+tleap -f tleap_build.in > tleap_build.out
+check_tleap tleap_build.out
+echo 'Done!'
+RUN
+}

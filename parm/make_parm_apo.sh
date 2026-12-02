@@ -41,42 +41,15 @@ parm=${2:-parm}
 
 [[ $LIGAND_MODE == none ]] ||
     die "LIGAND_MODE=$LIGAND_MODE: use parm/make_parm_ncov.sh or parm/make_parm_cov.sh"
-[[ $PDB != */* ]] || die "PDB must be a file name in the model directory: $PDB"
-[[ -f $PDB ]] || die "structure not found in the current (model) directory: $PDB"
+parm_check_file PDB "$PDB"
 
 make_stage_dir "$parm/tleap" "$force" || exit 0
+parm_write_tleap "$parm"
 
-cp "$PDB" "$parm/tleap/$PDB"
-tleap_solvate_test > "$parm/tleap/tleap_solvate_test.in"
-
-cat > "$parm/run_parm.sh" << EOF
-#!/bin/bash
-
-set -euo pipefail
-$LOCAL_ENV_SETUP
-
-amber_md=$AMBER_MD_ROOT
-conf=$conf
-cd "\$(dirname "\$0")/tleap"
-
-# tleap exits 0 even when the input has errors: check its summary line
-check_tleap() {
-    grep -q "Errors = 0;" "\$1" || { echo "tleap reported errors, see \$1" >&2; exit 1; }
-}
-
-# PART 1: test solvation -> box volume and net charge -> ion counts
-echo 'Running test solvation...'
-tleap -f tleap_solvate_test.in > tleap_solvate_test.out
-check_tleap tleap_solvate_test.out
-ions=\$(bash "\$amber_md/parm/calc_ions.sh" "\$conf" tleap_solvate_test.out)
-
-# PART 4: build the solvated system
-echo 'Building solvated system...'
-bash "\$amber_md/parm/write_build.sh" --force \$ions "\$conf" .
-tleap -f tleap_build.in > tleap_build.out
-check_tleap tleap_build.out
-echo 'Done!'
-EOF
+{
+    run_parm_header "$conf"
+    run_parm_build
+} > "$parm/run_parm.sh"
 chmod +x "$parm/run_parm.sh"
 
 echo "parm stage written to $parm (apo: test solvation + build); run: $parm/run_parm.sh"
