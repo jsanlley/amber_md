@@ -87,6 +87,9 @@ load_config() {
 #   EQUIL_RESTRAINT_MASK  :1-(NRES+LIGAND_NRES)      (requil)
 #   FIT_MASK              PROTEIN_MASK@CA            (cpptraj alignment)
 #   PDB                   <SYSTEM_NAME>.pdb          (structure loaded by tleap)
+#   TOPOLOGY              ../../parm/tleap/<SYSTEM_NAME>_solvated
+#                         solvated prmtop/inpcrd without extension, relative to a stage folder
+#                         (prep/min, prep/heat, prep/equil, prod/<rep>): stages read it in place
 # Ligand parameter files loaded by tleap (names as written by the protein_ligand parm scripts,
 # old_md_scripts/0-parm/old_protein*/1-make_parm.sh):
 #   noncovalent  LIGAND_PDB=<LIG>.pdb (antechamber input),
@@ -118,6 +121,7 @@ derive_defaults() {
     : "${EQUIL_RESTRAINT_MASK:=:1-$((NRES + LIGAND_NRES))}"
     : "${FIT_MASK:=$PROTEIN_MASK@CA}"
     : "${PDB:=${SYSTEM_NAME}.pdb}"
+    : "${TOPOLOGY:=../../parm/tleap/${SYSTEM_NAME}_solvated}"
 
     case "$LIGAND_MODE" in
         noncovalent)
@@ -160,20 +164,25 @@ steps_from_ps() {
 }
 
 # pmemd_line <mdin> <tag> <prev> [traj]
-# One pmemd.cuda command, chaining from the restart file of the previous step:
+# One pmemd.cuda command, chaining from the restart file of the previous step. Files are read
+# where they are (nothing is copied between stages): the topology from $TOPOLOGY, the previous
+# restart from its own stage folder.
 #   mdin   input file, e.g. min1.mdin
-#   tag    output name, e.g. min1 -> ${SYSTEM_NAME}_min1.{mdout,rst,info[,nc]}
-#   prev   tag of the previous step; 'solvated' starts from ${SYSTEM_NAME}_solvated.inpcrd
+#   tag    output name, e.g. min1 -> ${SYSTEM_NAME}_min1.{mdout,rst,info[,nc]} (in this folder)
+#   prev   tag of the previous step, with its folder if it ran in another stage
+#          (e.g. min1, ../min/min5 -> ../min/${SYSTEM_NAME}_min5.rst);
+#          'solvated' starts from $TOPOLOGY.inpcrd
 #   traj   1 to write a trajectory (-x ${SYSTEM_NAME}_<tag>.nc), default 0
 pmemd_line() {
     local mdin=$1 tag=$2 prev=$3 traj=${4:-0}
-    local s=$SYSTEM_NAME start
+    local s=$SYSTEM_NAME start dir=""
     if [[ $prev == solvated ]]; then
-        start=${s}_solvated.inpcrd
+        start=$TOPOLOGY.inpcrd
     else
-        start=${s}_${prev}.rst
+        [[ $prev == */* ]] && dir=${prev%/*}/
+        start=${dir}${s}_${prev##*/}.rst
     fi
-    local line="pmemd.cuda -O -i $mdin -o ${s}_${tag}.mdout -p ${s}_solvated.prmtop -c $start -r ${s}_${tag}.rst -ref $start -inf ${s}_${tag}.info"
+    local line="pmemd.cuda -O -i $mdin -o ${s}_${tag}.mdout -p $TOPOLOGY.prmtop -c $start -r ${s}_${tag}.rst -ref $start -inf ${s}_${tag}.info"
     [[ $traj -eq 1 ]] && line+=" -x ${s}_${tag}.nc"
     echo "$line"
 }

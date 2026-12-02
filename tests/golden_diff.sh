@@ -13,6 +13,10 @@
 #                  'wait' and 'set -euo pipefail' lines, which don't change the protocol, and
 #                  'module load amber/<version>', compared as 'module load amber' (legacy loaded
 #                  the default version; the new scripts pin it, LOCAL_ENV_SETUP)
+#   *.sh, *.slurm, *.cpptraj
+#                  relative folders in front of file names are dropped ('../../parm/tleap/x' and
+#                  '../min/x' compare as 'x'): legacy copied files into each stage folder, the
+#                  new scripts read them in place
 #
 # Usage: tests/golden_diff.sh [--raw] <fixture_dir> <generated_dir>
 #   --raw   exact diff, no normalization
@@ -66,6 +70,9 @@ normalize() {
         *)
             cat "$file"
             ;;
+    esac | case "$file" in
+        *.sh|*.slurm|*.cpptraj) sed -e 's#\(\.\./\)\{1,\}\([^[:space:]/]*/\)*##g' ;;
+        *)                      cat ;;
     esac | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/[[:space:]]\{1,\}/ /g' | grep -v '^$' || true
 }
 

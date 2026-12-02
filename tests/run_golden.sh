@@ -11,8 +11,11 @@
 # Exit status: 0 = all identical, 1 = differences found
 #
 # Known, accepted differences:
-#   all stages  protein_ligand run scripts copy files to the next stage and write ambpdb
-#               snapshots; the new generators don't (deferred to M5)
+#   all stages  the new run scripts read files in place by relative path (golden_diff.sh drops
+#               the folders), so the protein_ligand 'cp' to the next stage lines are gone; no
+#               progress echo lines
+#   min         run_min.sh ends with the ambpdb <system>_minimized.pdb snapshot (protein_ligand
+#               legacy; the stage and monolithic references had none)
 #   equil       one process_equil.cpptraj for every system (legacy: combine_equil.cpptraj in the
 #               stage scripts, none in the monolithic one), and the representative pdb is the
 #               last frame via a second 'lastframe' pass (legacy: onlyframes 50 50 1)

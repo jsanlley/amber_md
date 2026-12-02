@@ -3,7 +3,8 @@
 # Write the AMBER production input and run scripts for the first replica (prod/1).
 #
 # Production is NPT (Langevin + Berendsen barostat), run in PROD_SEGMENTS segments of PROD_NS
-# each; segment 1 starts from the end of equilibration, segment i from segment i-1. Only the
+# each; segment 1 starts from the end of equilibration (read in place from prep/equil), segment i
+# from segment i-1. The topology is read from parm/tleap (TOPOLOGY). Only the
 # first PROD_ACTIVE_SEGMENTS segments are enabled; the rest are written commented out, to be
 # enabled when the simulation is extended (README "Production").
 #
@@ -80,7 +81,7 @@ EOF
 # prod_lines: the chained pmemd.cuda commands for all segments; segments after
 # PROD_ACTIVE_SEGMENTS are commented out
 prod_lines() {
-    local i prev=equil prefix
+    local i prev=../../prep/equil/equil prefix
     for ((i = 1; i <= PROD_SEGMENTS; i++)); do
         prefix=""
         [[ $i -gt $PROD_ACTIVE_SEGMENTS ]] && prefix="#"

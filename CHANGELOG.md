@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; next M5 driver → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off done; next M5.2 per-stage processing → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -187,3 +187,18 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - Decision (Javier): `LOCAL_ENV_SETUP="module load amber/22"` in defaults.conf. The unversioned `module load amber` loads amber/26 here, whose `solvateoct` builds a ~15% smaller box for the same input (toy peptide: 36,422 vs 42,632 Å³; scale factor 1.046 vs 1.202 for the diagonal cut). The force field files are identical. With 22, new systems' boxes and ion counts are comparable with existing ones; the nirm tutorial reproduces byte-for-byte with 22.
 - `tests/golden_diff.sh` compares `module load amber/<version>` in run scripts as `module load amber`; the legacy fixtures load the default version. All golden results are unchanged.
 - `SLURM_ENV_SETUP` (Delta: `conda activate amber`) is unchanged.
+
+### 2026-12-02: M5 design + M5.1 relative-path hand-off
+- Committed: AMBER pin (3f87af2).
+- M5 decisions (Javier):
+  - **No copies between stages** (prmtop/nc/rst can be large). Each stage reads files where they live, as `prep/make-mdin-peptide-full-main.sh` intended.
+  - Every stage writes its own `process_<stage>.cpptraj` (min, heat, equil, prod), and its run script runs it at the end. The content starts from `prep/analyze_prep.sh`, and each stage gets its own specification.
+  - The equil snapshot comes from cpptraj only.
+  - `make_md.sh <structure.pdb> <system.conf> [model_dir]` makes the tree + all inputs.
+- `lib/common.sh`:
+  - New derived `TOPOLOGY=../../parm/tleap/<sys>_solvated`, relative to any stage folder; every stage folder is two levels down.
+  - `pmemd_line`: `-p $TOPOLOGY.prmtop`; `solvated` starts from `$TOPOLOGY.inpcrd`; `prev` may carry a folder (`../min/min5` → `../min/<sys>_min5.rst`).
+- Generators: rheat starts from `../min/<sys>_min5.rst`, requil from `../heat/<sys>_heat.rst`, prod1 from `../../prep/equil/<sys>_equil.rst`. `process_equil.cpptraj` reads `parm $TOPOLOGY.prmtop`.
+- `run_min.sh` ends with the legacy ambpdb `<sys>_minimized.pdb` snapshot.
+- `tests/golden_diff.sh`: in `.sh/.slurm/.cpptraj`, relative folders in front of file names are dropped before comparing. Golden results are unchanged, except min (the new snapshot line, accepted; documented in `run_golden.sh`).
+- Check on real outputs (nirm monomer, linked read-only into a scratch model layout): every `-p/-c/-ref` file of the generated run scripts resolves. The generated ambpdb line writes `mpro_nirm_monomer_minimized.pdb` (51,981 atoms).

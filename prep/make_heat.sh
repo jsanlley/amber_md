@@ -88,7 +88,7 @@ cat > "$out/heat.mdin" << EOF
 /
 EOF
 
-# Run script: rheat starts from the last minimization round
+# Run script: rheat starts from the last minimization round (read from prep/min)
 {
     echo "#!/bin/bash"
     echo
@@ -96,7 +96,7 @@ EOF
     echo "$LOCAL_ENV_SETUP"
     echo
     echo "echo 'Running rheat'"
-    pmemd_line rheat.mdin rheat min5 1
+    pmemd_line rheat.mdin rheat ../min/min5 1
     echo
     echo "echo 'Running heat'"
     pmemd_line heat.mdin heat rheat 1

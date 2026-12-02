@@ -4,7 +4,7 @@
 #
 # Two rounds of constant-pressure equilibration (NPT, Langevin + Berendsen barostat, 1 atm;
 # README "Equilibration"):
-#   requil  restrained (EQUIL_RESTRAINT_MASK, 5 kcal/mol), starts from heat
+#   requil  restrained (EQUIL_RESTRAINT_MASK, 5 kcal/mol), starts from heat (read from prep/heat)
 #   equil   unrestrained, starts from requil
 # Lengths and output frequencies come from EQUIL_PS / REQUIL_WRITE_PS / EQUIL_WRITE_PS.
 #
@@ -100,7 +100,7 @@ EOF
 # cpptraj script: autoimaged, aligned equilibration trajectory + last frame as a pdb
 cat > "$out/process_equil.cpptraj" << EOF
 # 1. autoimage and align the equilibration trajectory
-parm ${s}_solvated.prmtop
+parm $TOPOLOGY.prmtop
 trajin ${s}_equil.nc
 
 autoimage
@@ -126,7 +126,7 @@ EOF
     echo "$LOCAL_ENV_SETUP"
     echo
     echo "echo 'Running requil'"
-    pmemd_line requil.mdin requil heat 1
+    pmemd_line requil.mdin requil ../heat/heat 1
     echo
     echo "echo 'Running equil'"
     pmemd_line equil.mdin equil requil 1

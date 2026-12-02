@@ -98,6 +98,9 @@ stages+=(min5)
         pmemd_line "$stage.mdin" "$stage" "$prev"
         prev=$stage
     done
+    echo
+    echo "# Create a representative pdb file of minimized strucure"
+    echo "ambpdb -p $TOPOLOGY.prmtop -c ${SYSTEM_NAME}_min5.rst > ${SYSTEM_NAME}_minimized.pdb"
 } > "$out/run_min.sh"
 chmod +x "$out/run_min.sh"
 
