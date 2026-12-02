@@ -4,7 +4,8 @@
 # fixture contains that stage, and diff against the fixture (tests/golden_diff.sh).
 #
 # Usage: tests/run_golden.sh <stage> [ref]
-#   stage   min, heat, equil (more stages are added as their generators are written)
+#   stage   min, heat, equil, or prep (prep/make_prep.sh: min+heat+equil in one run, each
+#           compared with its own fixture; more stages are added as their generators are written)
 #   ref     only this reference set: stage | monolithic | protein_ligand
 # Exit status: 0 = all identical, 1 = differences found
 #
@@ -28,19 +29,26 @@ usage() {
 stage=$1
 only_ref=${2:-}
 
+# generator, and the stage directories it writes (compared one by one)
 case "$stage" in
-    min)  generator=$repo/prep/make_min.sh ;;
-    heat) generator=$repo/prep/make_heat.sh ;;
-    equil) generator=$repo/prep/make_equil.sh ;;
-    *)   echo "no generator for stage: $stage" >&2; usage ;;
+    min)   generator=$repo/prep/make_min.sh;   substages=(.) ;;
+    heat)  generator=$repo/prep/make_heat.sh;  substages=(.) ;;
+    equil) generator=$repo/prep/make_equil.sh; substages=(.) ;;
+    prep)  generator=$repo/prep/make_prep.sh;  substages=(min heat equil) ;;
+    *)     echo "no generator for stage: $stage" >&2; usage ;;
 esac
 
-# fixture_dir <ref> <variant>: where the legacy output of this stage lives
+# fixture_dir <ref> <variant> <stage>: where the legacy output of a stage lives
 fixture_dir() {
     case "$1" in
-        stage|monolithic) echo "$tests/fixtures/$1/$2/$stage" ;;
-        protein_ligand)   echo "$tests/fixtures/$1/$2/prep/$stage" ;;
+        stage|monolithic) echo "$tests/fixtures/$1/$2/$3" ;;
+        protein_ligand)   echo "$tests/fixtures/$1/$2/prep/$3" ;;
     esac
+}
+
+# fixture_stage <substage>: stage name of a generated subdirectory ('.' = the stage itself)
+fixture_stage() {
+    if [[ $1 == . ]]; then echo "$stage"; else echo "$1"; fi
 }
 
 tmp=$(mktemp -d)
@@ -51,15 +59,25 @@ for conf in "$tests"/configs/*/*.conf; do
     ref=$(basename "$(dirname "$conf")")
     variant=$(basename "$conf" .conf)
     [[ -n $only_ref && $ref != "$only_ref" ]] && continue
-    fixture=$(fixture_dir "$ref" "$variant")
-    [[ -d $fixture ]] || continue
+
+    # skip configs whose fixture has none of the stages this generator writes
+    found=0
+    for sub in "${substages[@]}"; do
+        [[ -d $(fixture_dir "$ref" "$variant" "$(fixture_stage "$sub")") ]] && found=1
+    done
+    [[ $found -eq 1 ]] || continue
 
     out=$tmp/$ref/$variant
     echo "== $ref/$variant"
     bash "$generator" "$conf" "$out" > /dev/null
-    if ! bash "$tests/golden_diff.sh" "$fixture" "$out" | sed 's/^/  /'; then
-        status=1
-    fi
+    for sub in "${substages[@]}"; do
+        fixture=$(fixture_dir "$ref" "$variant" "$(fixture_stage "$sub")")
+        [[ -d $fixture ]] || continue
+        [[ $sub != . ]] && echo "  -- $sub"
+        if ! bash "$tests/golden_diff.sh" "$fixture" "$out/$sub" | sed 's/^/  /'; then
+            status=1
+        fi
+    done
 done
 
 exit $status

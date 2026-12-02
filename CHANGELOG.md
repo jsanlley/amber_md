@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: min, heat, equil done; next prep wrapper → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: min, heat, equil, prep wrapper done; next prod → tleap → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -85,3 +85,9 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - All references: the PDB comes from the `lastframe` pass.
   - protein_ligand: the M5 extras.
 - Removed from the M6 list: the barostat comment (fixed), and protein_ligand's middle-frame PDB (replaced by the last frame).
+
+### 2026-12-02: M3.4 prep/make_prep.sh
+- Committed M3.3.
+- `prep/make_prep.sh [-f] <system.conf> [prep_dir=prep]`: validates the config once, then runs `make_min.sh`, `make_heat.sh` and `make_equil.sh` into `<prep_dir>/{min,heat,equil}`, passing `--force` through. It doesn't write anything if the config is invalid.
+- README's `prep/run_prep.sh` (run all prep stages in sequence) is deferred to M5. It needs the restart/topology copies between stage folders, which are also M5 work.
+- `tests/run_golden.sh prep`: runs the wrapper once and compares each stage folder with its own fixture. Results match the single-stage runs. The wrapper output is also byte-identical (`--raw`) to running the three generators separately, for all 12 configs.
