@@ -4,9 +4,10 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation done; next M4.3 make_parm_apo.sh → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh done; next M4.4 make_parm_ncov.sh → prep wrapper → prod → tleap
 
 ## Open decisions
+- **AMBER version for the parm stage (M4.3 finding):** `LOCAL_ENV_SETUP="module load amber"` loads amber/26 here, not amber/22. AmberTools 26 `solvateoct` builds a ~15% smaller box for the same input (toy peptide: 36,422 vs 42,632 Å³), which changes the calculated salt count. Pin `module load amber/22`, or accept 26? Not a force field difference: both versions load identical ff19SB (`parm19.dat`, `frcmod.ff19SB`, `amino19.lib`) and OPC (`leaprc.water.opc`, `frcmod.opc`, `frcmod.ionslm_126_opc`) files, and the OPCBOX entry is identical. The difference is tleap's octahedron fit: the "diagonal cut criterion" scale factor is 1.202 in amber/22 vs 1.046 in amber/26.
 - M6 protocol fixes (each discussed before changing):
   - Restrained heat/equil masks using `&` across ranges that don't overlap (selects 0 atoms).
   - Equilibration length: 250 vs 500 ps.
@@ -124,3 +125,17 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - It stops with an error if either line is missing.
 - Real tleap (amber/22) on the toy peptide: test solvation → V = 42632.229 Å³, q = −1 → 4 salt pairs + 1 Na+. Fed into write_build, the build runs with 0 errors and places 9 ions.
 - Hand-written logs: V = 575,700 Å³, q = −4 → 52 + 4 Na+; q = −3.9999 → 4 Na+; q = +2.0001 → 2 Cl-; SALT_CONC = 0.100 → 35. Before rounding, the counts match the `../calculate_salt.py` formula (52.0042, 3.8511). The script itself can't run here: no scipy in the default python3.
+
+### 2026-12-02: M4.3 parm/make_parm_apo.sh
+- Committed M4.2 (7e1c44c).
+- `parm/make_parm_apo.sh [-f] <system.conf> [parm_dir=parm]`, run from the model directory:
+  - Checks that `LIGAND_MODE=none` and that `PDB` is a file in the model directory.
+  - Copies the PDB into `parm/tleap/` (tleap loads it there, as in legacy) and writes `parm/tleap/tleap_solvate_test.in` and `parm/run_parm.sh`.
+  - Skips if `parm/tleap` is not empty, unless `--force`.
+- Generated `run_parm.sh`, which works in `parm/tleap`:
+  - PART 1: test solvation → `calc_ions.sh`.
+  - PART 4: `write_build.sh --force $ions` → tleap build.
+  - Each tleap output is checked for `Errors = 0;`, since tleap exits 0 even on errors.
+  - The amber_md scripts and the config are called by absolute paths taken at generation time.
+- Toy peptide (filetree-built model folder, scratchpad): run_parm.sh writes `toy_solvated.{lib,prmtop,inpcrd,pdb}` with 0 errors and prints the counts. The rerun skips, the wrong `LIGAND_MODE` stops with an error, and so does a missing PDB.
+- Finding: default `module load amber` = amber/26, whose `solvateoct` box differs from amber/22's (see Open decisions).
