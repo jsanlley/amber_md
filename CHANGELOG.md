@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: min, heat, equil, prep wrapper done; next prod → tleap → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: min, heat, equil, prep wrapper, prod done; next tleap → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -13,6 +13,7 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - `TIP3PBOX` with OPC in `run_parm_dimer.sh`.
   - `irest`/`ntx` for continued production segments.
   - Ion counts from `../calculate_salt.py`.
+
 
 ## Log
 
@@ -91,3 +92,11 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - `prep/make_prep.sh [-f] <system.conf> [prep_dir=prep]`: validates the config once, then runs `make_min.sh`, `make_heat.sh` and `make_equil.sh` into `<prep_dir>/{min,heat,equil}`, passing `--force` through. It doesn't write anything if the config is invalid.
 - README's `prep/run_prep.sh` (run all prep stages in sequence) is deferred to M5. It needs the restart/topology copies between stage folders, which are also M5 work.
 - `tests/run_golden.sh prep`: runs the wrapper once and compares each stage folder with its own fixture. Results match the single-stage runs. The wrapper output is also byte-identical (`--raw`) to running the three generators separately, for all 12 configs.
+
+### 2026-12-02: M3.5 prod/make_prod.sh
+- Committed M3.4.
+- Decision: only `prod/1` is generated; replicas are made by copying it (legacy INSTRUCTIONS, `cp -r 1 2`). So `prod.mdin`, `run_prod.sh` and `run_prod.slurm` all go in `prod/1`, as in `3-make_md.sh`, and copies carry all three.
+- `prod/make_prod.sh [-f] <system.conf> [out_dir=prod/1]`: `prod.mdin` with `nstlim`/`ntpr`/`ntwx` from `PROD_NS`/`PROD_PRINT_PS`/`PROD_WRITE_PS`. The comments are computed from those values; the legacy comment said "250ps write", but 50000 steps = 100 ps/frame = 2500 frames. The barostat comment is fixed. The `prod1..prodN` chain is generated in a loop (`PROD_SEGMENTS`); segments after `PROD_ACTIVE_SEGMENTS` are commented out, and the default (4 segments, 1 enabled) is the legacy behavior. The same chain goes into `run_prod.sh` (local) and `run_prod.slurm` (header from `SCHED_*`).
+- `run_prod.slurm` loads its environment (`set -xv`, `source $HOME/.bashrc`, `conda activate amber`) before `set -euo pipefail`, because the workstation's `~/.bashrc` fails under `set -u`. `module load amber/22` was tested under `set -euo pipefail` in a login shell and works, so the local run scripts are unchanged.
+- Golden (`tests/run_golden.sh prod`): every file's content is identical across the 3 references, including the protein_ligand 47 h / `0_0_??` header (from config). Accepted file-list differences: the stage scripts had no `run_prod.sh`; the monolithic `run_prod.slurm` was next to `prod/` (the runner assembles that fixture); `process_prod.cpptraj` is M5.
+- Decision: `make_filetree.sh` creates only `prod/1`. Pre-created empty `prod/2..N` made the legacy `cp -r 1 2` copy into `prod/2/1/`. The `n_replicas` argument was removed; replicas are made with `cp -r 1 2` after `make_prod.sh`. Tested: filetree → make_prod → `cp -r 1 2; cp -r 1 3` gives three complete replica folders. README's `prod/1..N/` layout line still holds, so it is unchanged.

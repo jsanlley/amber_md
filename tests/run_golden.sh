@@ -4,7 +4,7 @@
 # fixture contains that stage, and diff against the fixture (tests/golden_diff.sh).
 #
 # Usage: tests/run_golden.sh <stage> [ref]
-#   stage   min, heat, equil, or prep (prep/make_prep.sh: min+heat+equil in one run, each
+#   stage   min, heat, equil, prod, or prep (prep/make_prep.sh: min+heat+equil in one run, each
 #           compared with its own fixture; more stages are added as their generators are written)
 #   ref     only this reference set: stage | monolithic | protein_ligand
 # Exit status: 0 = all identical, 1 = differences found
@@ -15,6 +15,9 @@
 #   equil       one process_equil.cpptraj for every system (legacy: combine_equil.cpptraj in the
 #               stage scripts, none in the monolithic one), and the representative pdb is the
 #               last frame via a second 'lastframe' pass (legacy: onlyframes 50 50 1)
+#   prod        prod/1 holds prod.mdin, run_prod.sh and run_prod.slurm (legacy: the stage scripts
+#               write no run_prod.sh; the monolithic one writes run_prod.slurm next to prod/, so
+#               its fixture is assembled from prod/1 + that file); process_prod.cpptraj (M5)
 
 set -euo pipefail
 
@@ -34,15 +37,37 @@ case "$stage" in
     min)   generator=$repo/prep/make_min.sh;   substages=(.) ;;
     heat)  generator=$repo/prep/make_heat.sh;  substages=(.) ;;
     equil) generator=$repo/prep/make_equil.sh; substages=(.) ;;
+    prod)  generator=$repo/prod/make_prod.sh;  substages=(.) ;;
     prep)  generator=$repo/prep/make_prep.sh;  substages=(min heat equil) ;;
     *)     echo "no generator for stage: $stage" >&2; usage ;;
 esac
 
 # fixture_dir <ref> <variant> <stage>: where the legacy output of a stage lives
 fixture_dir() {
+    if [[ $3 == prod ]]; then
+        prod_fixture_dir "$1" "$2"
+        return
+    fi
     case "$1" in
         stage|monolithic) echo "$tests/fixtures/$1/$2/$3" ;;
         protein_ligand)   echo "$tests/fixtures/$1/$2/prep/$3" ;;
+    esac
+}
+
+# prod_fixture_dir <ref> <variant>: production fixtures differ in layout between references
+prod_fixture_dir() {
+    local fx=$tests/fixtures/$1/$2
+    case "$1" in
+        stage)          echo "$tests/fixtures/stage/common/prod" ;;   # same for every variant
+        protein_ligand) echo "$fx/prod/1" ;;
+        monolithic)
+            # prod/1 + the run_prod.slurm the legacy script wrote next to prod/
+            [[ -d $fx/prod/1 ]] || { echo "$fx/prod/1"; return; }
+            local merged=$tmp/fixture/monolithic/$2
+            mkdir -p "$merged"
+            cp "$fx"/prod/1/* "$fx/run_prod.slurm" "$merged/"
+            echo "$merged"
+            ;;
     esac
 }
 
