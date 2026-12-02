@@ -15,6 +15,7 @@
 
 set -euo pipefail
 source "$(dirname "$0")/../lib/common.sh"
+source "$(dirname "$0")/../lib/process.sh"
 
 usage() {
     echo "Usage: $0 [-f|--force] <system.conf> [out_dir]" >&2
@@ -88,7 +89,26 @@ cat > "$out/heat.mdin" << EOF
 /
 EOF
 
-# Run script: rheat starts from the last minimization round (read from prep/min)
+# cpptraj script: temperature and energies of rheat and heat (NVT: no pressure/density), then
+# the autoimaged, aligned heat trajectory and its last frame as the heated structure
+s=$SYSTEM_NAME
+{
+    echo "# 1. temperature and energies over the heating runs"
+    for stage in rheat heat; do
+        cpptraj_readdata "$stage"
+        cpptraj_writedata "dat/${s}_${stage}_temp.dat" "$stage" TEMP
+        cpptraj_writedata "dat/${s}_${stage}_energy.dat" "$stage" Etot EPtot EKtot
+    done
+    echo
+    echo "# 2. autoimage and align the heating trajectory"
+    cpptraj_align "${s}_heat_aligned.nc" - "trajin ${s}_heat.nc"
+    echo
+    echo "# 3. last frame of the aligned trajectory as the heated structure"
+    cpptraj_lastframe "${s}_heat_aligned.nc" "${s}_heated.pdb"
+} > "$out/process_heat.cpptraj"
+
+# Run script: rheat starts from the last minimization round (read from prep/min), then the
+# processing
 {
     echo "#!/bin/bash"
     echo
@@ -100,6 +120,10 @@ EOF
     echo
     echo "echo 'Running heat'"
     pmemd_line heat.mdin heat rheat 1
+    echo
+    echo "# Run analysis script to check heating parameters"
+    echo "mkdir -p dat"
+    echo "cpptraj -i process_heat.cpptraj"
 } > "$out/run_heat.sh"
 chmod +x "$out/run_heat.sh"
 

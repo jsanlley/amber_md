@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off done; next M5.2 per-stage processing → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off, M5.2 per-stage processing done; next M5.3 run_prep.sh + make_md.sh → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -202,3 +202,28 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - `run_min.sh` ends with the legacy ambpdb `<sys>_minimized.pdb` snapshot.
 - `tests/golden_diff.sh`: in `.sh/.slurm/.cpptraj`, relative folders in front of file names are dropped before comparing. Golden results are unchanged, except min (the new snapshot line, accepted; documented in `run_golden.sh`).
 - Check on real outputs (nirm monomer, linked read-only into a scratch model layout): every `-p/-c/-ref` file of the generated run scripts resolves. The generated ambpdb line writes `mpro_nirm_monomer_minimized.pdb` (51,981 atoms).
+
+### 2026-12-02: M5.2 per-stage processing (process_<stage>.cpptraj)
+- Committed M5.1 (dcd6d26).
+- Dataset names checked with cpptraj (amber/22) on real mdout files:
+  - Minimization gives `EPtot GMAX RMS` (+ energy terms). There is no `ENERGY` set, as the draft assumed.
+  - MD gives `Etot EPtot EKtot TEMP PRESS` (+ `Density VOLUME` only for NPT). The name is `TEMP`, not `TEMP(K)`.
+  - Heating is NVT, so PRESS is 0 and there is no Density.
+- Specifications (Javier), starting from `prep/analyze_prep.sh`:
+  - **min:** `dat/minN_energy.dat` per round (EPtot, GMAX, RMS); snapshot from ambpdb (M5.1).
+  - **heat:** `dat/<sys>_{rheat,heat}_temp.dat` (TEMP), `_energy.dat` (Etot, EPtot, EKtot); `<sys>_heat_aligned.nc` (autoimage, fit FIT_MASK); `<sys>_heated.pdb` = last frame (cpptraj, replacing the legacy ambpdb).
+  - **equil:** `dat/<sys>_{requil,equil}_{temp,press,dens,energy}.dat`; heavy-atom RMSD over equil vs its first frame, `dat/<sys>_rmsd_equil.dat` (new derived `RMSD_MASK=PROTEIN_MASK&!@H=`); aligned trajectory + `<sys>_equilibrated.pdb`, as before.
+  - **prod:** per active segment `dat/<sys>_prodN_{temp,press,dens,energy}.dat`; the legacy aligned trajectory over the active segments, every `PROD_PROCESS_STRIDE` (new key, 10) frames, plus the heavy-atom RMSD. It runs at the end of `run_prod.sh` and `run_prod.slurm`.
+- Each run script ends with `mkdir -p dat` and `cpptraj -i process_<stage>.cpptraj`. The legacy `# Run analysis script …` comments are kept as section comments.
+- New `lib/process.sh` (`cpptraj_readdata`, `cpptraj_writedata`, `cpptraj_align`, `cpptraj_lastframe`) is shared by the four generators.
+- Draft fixes:
+  - `mkdir` moved to the run script.
+  - Dataset names follow cpptraj.
+  - No trailing `run` for min (no trajectory: cpptraj only warns).
+  - The equil RMSD uses the unrestrained equil run.
+- Tests on Javier's real nirm monomer outputs (linked read-only into a scratch model folder, amber/22):
+  - min, heat and equil processing: exit 0, no errors, all `dat/` files written.
+  - Values: rheat 0 → 311 K; heat ends at 310 K; equil density 1.028 g/cc; equil heavy-atom RMSD up to 1.27 Å.
+  - `heated.pdb` / `equilibrated.pdb` have one frame each (51,981 atoms).
+  - prod with 2 active segments (2 × 2,501 frames) → 500-frame aligned trajectory in 14 s; mean T 310.0 K; heavy-atom RMSD mean 4.2 Å, last 7.4 Å.
+- Golden: new processing lines are accepted differences (documented in `run_golden.sh`). In the legacy protein_ligand `process_prod.cpptraj`, every line is unchanged. build/parm modes and `check_configs.sh` are unchanged.

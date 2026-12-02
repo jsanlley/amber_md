@@ -16,6 +16,12 @@
 #               progress echo lines
 #   min         run_min.sh ends with the ambpdb <system>_minimized.pdb snapshot (protein_ligand
 #               legacy; the stage and monolithic references had none)
+#   processing  every stage writes process_<stage>.cpptraj (M5.2) and its run script ends with
+#               'mkdir -p dat' + 'cpptraj -i process_<stage>.cpptraj': min (EPtot/GMAX/RMS per
+#               round), heat (TEMP, energies, aligned trajectory, <system>_heated.pdb from cpptraj
+#               instead of legacy ambpdb), equil (TEMP/PRESS/Density/energies, heavy-atom RMSD;
+#               no ambpdb), prod (legacy aligned trajectory lines unchanged, plus thermo, RMSD and
+#               'run')
 #   equil       one process_equil.cpptraj for every system (legacy: combine_equil.cpptraj in the
 #               stage scripts, none in the monolithic one), and the representative pdb is the
 #               last frame via a second 'lastframe' pass (legacy: onlyframes 50 50 1)

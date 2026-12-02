@@ -86,6 +86,7 @@ load_config() {
 #   HEAT_RESTRAINT_MASK   :1-(NRES+LIGAND_NRES)      (rheat)
 #   EQUIL_RESTRAINT_MASK  :1-(NRES+LIGAND_NRES)      (requil)
 #   FIT_MASK              PROTEIN_MASK@CA            (cpptraj alignment)
+#   RMSD_MASK             PROTEIN_MASK&!@H=          (cpptraj heavy-atom RMSD, equil and prod)
 #   PDB                   <SYSTEM_NAME>.pdb          (structure loaded by tleap)
 #   TOPOLOGY              ../../parm/tleap/<SYSTEM_NAME>_solvated
 #                         solvated prmtop/inpcrd without extension, relative to a stage folder
@@ -120,6 +121,7 @@ derive_defaults() {
     : "${HEAT_RESTRAINT_MASK:=:1-$((NRES + LIGAND_NRES))}"
     : "${EQUIL_RESTRAINT_MASK:=:1-$((NRES + LIGAND_NRES))}"
     : "${FIT_MASK:=$PROTEIN_MASK@CA}"
+    : "${RMSD_MASK:=$PROTEIN_MASK&!@H=}"
     : "${PDB:=${SYSTEM_NAME}.pdb}"
     : "${TOPOLOGY:=../../parm/tleap/${SYSTEM_NAME}_solvated}"
 

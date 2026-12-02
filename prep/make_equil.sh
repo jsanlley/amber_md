@@ -20,6 +20,7 @@
 
 set -euo pipefail
 source "$(dirname "$0")/../lib/common.sh"
+source "$(dirname "$0")/../lib/process.sh"
 
 usage() {
     echo "Usage: $0 [-f|--force] <system.conf> [out_dir]" >&2
@@ -97,26 +98,24 @@ cat > "$out/equil.mdin" << EOF
 /
 EOF
 
-# cpptraj script: autoimaged, aligned equilibration trajectory + last frame as a pdb
-cat > "$out/process_equil.cpptraj" << EOF
-# 1. autoimage and align the equilibration trajectory
-parm $TOPOLOGY.prmtop
-trajin ${s}_equil.nc
-
-autoimage
-rms fit $FIT_MASK
-
-trajout ${s}_equil_aligned.nc
-run
-
-# 2. last frame of the aligned trajectory as the representative structure
-clear actions
-clear trajin
-clear trajout
-trajin ${s}_equil_aligned.nc lastframe
-trajout ${s}_equilibrated.pdb pdb
-run
-EOF
+# cpptraj script: temperature, pressure, density and energies of requil and equil; autoimaged,
+# aligned equilibration trajectory with the heavy-atom RMSD; last frame as a pdb
+{
+    echo "# 1. temperature, pressure, density and energies over the equilibration runs"
+    for stage in requil equil; do
+        cpptraj_readdata "$stage"
+        cpptraj_writedata "dat/${s}_${stage}_temp.dat" "$stage" TEMP
+        cpptraj_writedata "dat/${s}_${stage}_press.dat" "$stage" PRESS
+        cpptraj_writedata "dat/${s}_${stage}_dens.dat" "$stage" Density
+        cpptraj_writedata "dat/${s}_${stage}_energy.dat" "$stage" Etot EPtot
+    done
+    echo
+    echo "# 2. autoimage and align the equilibration trajectory (heavy-atom RMSD vs the first frame)"
+    cpptraj_align "${s}_equil_aligned.nc" "dat/${s}_rmsd_equil.dat" "trajin ${s}_equil.nc"
+    echo
+    echo "# 3. last frame of the aligned trajectory as the representative structure"
+    cpptraj_lastframe "${s}_equil_aligned.nc" "${s}_equilibrated.pdb"
+} > "$out/process_equil.cpptraj"
 
 # Run script: requil starts from the end of heating, then process the trajectory
 {
@@ -131,6 +130,8 @@ EOF
     echo "echo 'Running equil'"
     pmemd_line equil.mdin equil requil 1
     echo
+    echo "# Run analysis script to check equilibration"
+    echo "mkdir -p dat"
     echo "cpptraj -i process_equil.cpptraj"
 } > "$out/run_equil.sh"
 chmod +x "$out/run_equil.sh"

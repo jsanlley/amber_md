@@ -19,6 +19,7 @@
 
 set -euo pipefail
 source "$(dirname "$0")/../lib/common.sh"
+source "$(dirname "$0")/../lib/process.sh"
 
 usage() {
     echo "Usage: $0 [-f|--force] <system.conf> [out_dir]" >&2
@@ -86,7 +87,16 @@ cat > "$out/min5.mdin" << EOF
 EOF
 stages+=(min5)
 
-# Run script: each round restarts from the previous one
+# cpptraj script: energy (EPtot), max gradient (GMAX) and RMS gradient (RMS) over the steps of
+# each round, from its mdout (no trajectory is written during minimization)
+{
+    for stage in "${stages[@]}"; do
+        cpptraj_readdata "$stage"
+        cpptraj_writedata "dat/${stage}_energy.dat" "$stage" EPtot GMAX RMS
+    done
+} > "$out/process_min.cpptraj"
+
+# Run script: each round restarts from the previous one, then the processing
 {
     echo "#!/bin/bash"
     echo
@@ -101,6 +111,10 @@ stages+=(min5)
     echo
     echo "# Create a representative pdb file of minimized strucure"
     echo "ambpdb -p $TOPOLOGY.prmtop -c ${SYSTEM_NAME}_min5.rst > ${SYSTEM_NAME}_minimized.pdb"
+    echo
+    echo "# Run analysis script to visualize extent of minimization"
+    echo "mkdir -p dat"
+    echo "cpptraj -i process_min.cpptraj"
 } > "$out/run_min.sh"
 chmod +x "$out/run_min.sh"
 

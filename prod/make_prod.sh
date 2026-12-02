@@ -24,6 +24,7 @@
 
 set -euo pipefail
 source "$(dirname "$0")/../lib/common.sh"
+source "$(dirname "$0")/../lib/process.sh"
 
 usage() {
     echo "Usage: $0 [-f|--force] <system.conf> [out_dir]" >&2
@@ -40,6 +41,7 @@ fi
 load_config "$1"
 require_int PROD_SEGMENTS "$PROD_SEGMENTS"
 require_int PROD_ACTIVE_SEGMENTS "$PROD_ACTIVE_SEGMENTS"
+require_int PROD_PROCESS_STRIDE "$PROD_PROCESS_STRIDE"
 [[ $PROD_SEGMENTS -ge 1 ]] || die "PROD_SEGMENTS must be at least 1"
 [[ $PROD_ACTIVE_SEGMENTS -le $PROD_SEGMENTS ]] ||
     die "PROD_ACTIVE_SEGMENTS ($PROD_ACTIVE_SEGMENTS) cannot exceed PROD_SEGMENTS ($PROD_SEGMENTS)"
@@ -90,6 +92,34 @@ prod_lines() {
     done
 }
 
+# cpptraj script, over the active segments: temperature, pressure, density and energies of each
+# segment; autoimaged trajectory (every PROD_PROCESS_STRIDE-th frame) aligned on FIT_MASK, with
+# the heavy-atom RMSD. When more segments are enabled, regenerate with PROD_ACTIVE_SEGMENTS raised.
+s=$SYSTEM_NAME
+{
+    echo "# 1. temperature, pressure, density and energies over the production segments"
+    trajins=()
+    for ((i = 1; i <= PROD_ACTIVE_SEGMENTS; i++)); do
+        cpptraj_readdata "prod$i"
+        cpptraj_writedata "dat/${s}_prod${i}_temp.dat" "prod$i" TEMP
+        cpptraj_writedata "dat/${s}_prod${i}_press.dat" "prod$i" PRESS
+        cpptraj_writedata "dat/${s}_prod${i}_dens.dat" "prod$i" Density
+        cpptraj_writedata "dat/${s}_prod${i}_energy.dat" "prod$i" Etot EPtot
+        trajins+=("trajin ${s}_prod$i.nc 1 last $PROD_PROCESS_STRIDE")
+    done
+    echo
+    echo "# 2. autoimage and align the production trajectory (heavy-atom RMSD vs the first frame)"
+    cpptraj_align "${s}_prod_aligned.nc" "dat/${s}_rmsd_prod.dat" "${trajins[@]}"
+} > "$out/process_prod.cpptraj"
+
+# process_lines: run the processing at the end of a run script
+process_lines() {
+    echo
+    echo "# Run analysis script to process the production trajectory"
+    echo "mkdir -p dat"
+    echo "cpptraj -i process_prod.cpptraj"
+}
+
 # Local run script
 {
     echo "#!/bin/bash"
@@ -98,6 +128,7 @@ prod_lines() {
     echo "$LOCAL_ENV_SETUP"
     echo
     prod_lines
+    process_lines
 } > "$out/run_prod.sh"
 chmod +x "$out/run_prod.sh"
 
@@ -127,6 +158,7 @@ set -euo pipefail
 
 EOF
     prod_lines
+    process_lines
 } > "$out/run_prod.slurm"
 
 echo "production inputs written to $out (segments 1-$PROD_SEGMENTS, $PROD_ACTIVE_SEGMENTS enabled)"
