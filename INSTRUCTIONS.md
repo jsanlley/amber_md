@@ -1,5 +1,4 @@
 ### Summary
-
 The following scripts are written to produce an explicitly solvated protein-ligand complex for MD simulations using AMBER. 
 
 More specifically, This script generates the necessary files required to simulate protein-ligand complexes (bound non-covalently) in explicit solvent (all-atom) under physiological conditions (0.150M NaCl, 310K, pH=7.4) using AMBER. 

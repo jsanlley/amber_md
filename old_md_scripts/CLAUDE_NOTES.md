@@ -11,17 +11,16 @@ Most scripts **generate** AMBER input files and launcher scripts. They do not ne
 ## Input assumptions
 
 The input PDB files are assumed to have already been processed before entering this workflow. In particular, they should have:
-
 - hydrogen atoms and missing residues modeled;
 - solvent fragments removed;
 - appropriate protonation states assigned for titratable residues;
 - disulfide bonds modeled; and
 - ligands or other non-canonical small molecules identified for parameterization, if present.
+this would be addressed in a prepare.py sctipt that has not been developed yet.
 
 Not every system requires ligand parameterization. Systems without a ligand or other non-canonical molecule are apo systems and can skip `0-parm`.
 
-## Directory inventory
-
+## Directory inventory and notes for what it should look like
 ### `0-parm`: ligand and custom-residue parameterization
 
 This stage uses Antechamber-family tools to process ligand information or another non-canonical small molecule. It supports both non-covalently bound small-molecule inhibitors and capped modified amino-acid residues used to model covalently bound inhibitors. It is only required when the system contains a ligand or modified residue that AMBER does not already parameterize.
@@ -115,26 +114,11 @@ These scripts are destructive and not reliably idempotent. Do not use them on an
 These scripts currently contain obsolete absolute paths, ambiguous positional arguments, and inconsistent assumptions about generated filenames. Treat them as legacy wrappers until they are replaced by a profile-driven driver.
 
 ### Root-level workflows
-
 - `Run_gamd.sh`: PBS GaMD workflow. It stages `${case}*` into `$TMPDIR`, runs minimization and heating, executes a long GaMD simulation, then copies outputs back.
-- `make-mdin-peptide-full-main.sh`: monolithic generator for monomer, dimer, and asymmetric-dimer `min`, `heat`, `equil`, and `prod` directories. It duplicates the numbered stage generators.
-- `solvate-pdb.sh`: incomplete prototype for volume-aware solvation and ion calculation. It currently generates TLeap files but does not implement the volume calculation or execute the generated inputs.
+- `make-mdin-peptide-full-main.sh`: monolithic generator for monomer, dimer, and asymmetric-dimer `min`, `heat`, `equil`, and `prod` directories. It duplicates the numbered stage generators. This is what i want the protocol files to look like.
+- `solvate-pdb.sh`: incomplete prototype for volume-aware solvation and ion calculation. It currently generates TLeap files but does not implement the volume calculation or execute the generated inputs
 
-## Current variants
-
-| Variant | Preparation | Protein mask | Ligand mask | Ligand minimization |
-| --- | --- | --- | --- | --- |
-| ligand monomer | `make_prep_monomer.sh` | `:1-306` | approximately `:307` or `:307-317` | yes |
-| ligand dimer | `make_prep_dimer.sh` | `:1-612` | approximately `:613-614` or `:613-633` | yes |
-| ligand asymmetric dimer | `make_prep_dimer.sh` | `:1-612` | approximately `:613` or `:613-623` | yes |
-| apo monomer | `make_prep_apo.sh` or custom preparation | system-dependent | none | no |
-| apo dimer | `make_prep_apo.sh` | system-dependent | none | no |
-| custom-AA monomer/dimer | `make_prep_customaa_*.sh` | system-dependent | custom residue files | depends on generated mask |
-
-The masks above are historical defaults, not guarantees. They must be checked against the actual PDB residue numbering before a run.
-
-## Main reuse problems
-
+## Main reuse problems and proposed solutions
 1. Monomer, dimer, asymmetric-dimer, apo, and custom-AA differences are encoded by duplicated filenames and hard-coded residue masks.
 2. The same AMBER namelists and `pmemd.cuda` command chains are repeated across multiple generators and the monolithic generator.
 3. Generation and execution are mixed, and scripts depend on the caller's current directory.
@@ -142,45 +126,3 @@ The masks above are historical defaults, not guarantees. They must be checked ag
 5. Several orchestration scripts refer to the historical `make_md_scripts` path or source generated scripts rather than executing them.
 6. `cleanup.sh` uses destructive filename globs; `solvate-pdb.sh` is incomplete; production replicas are partly disabled.
 7. Most scripts lack argument validation and fail-fast behavior such as `set -euo pipefail`.
-
-## Reorganization plan
-
-### Phase 1: document and freeze behavior
-
-1. Treat the current generated filenames, residue masks, ion counts, force fields, water models, temperatures, durations, and restart transitions as a compatibility contract.
-2. Record one representative generated output for each supported variant before changing implementation.
-3. Mark site-specific and incomplete workflows as legacy or prototype.
-
-### Phase 2: consolidate generation
-
-1. Add a shared shell library for argument validation, path resolution, Amber executable lookup, logging, and safe directory creation.
-2. Replace duplicated stage scripts with one generator each for preparation, minimization, heating, equilibration, and production.
-3. Store variant differences in explicit profiles: masks, ion counts, ligand-loading mode, force fields, water model, box padding, stage lengths, replicas, and scheduler profile.
-4. Add explicit `--dry-run`, `--force`, and generate-only/run-only behavior.
-
-### Phase 3: separate orchestration and execution
-
-1. Create one pipeline driver for `prep -> tleap -> min -> heat -> equil -> prod`.
-2. Replace `run_all_*` scripts with thin profile-driven wrappers.
-3. Keep scientific AMBER inputs separate from PBS/SLURM and environment configuration.
-4. Keep GaMD as a separate workflow using the same path and validation helpers.
-
-### Phase 4: safer file handling
-
-1. Replace glob-based cleanup with a run-directory layout and an artifact manifest.
-2. Make organization operations idempotent and refuse ambiguous overwrites.
-3. Migrate `make-mdin-peptide-full-main.sh` to the shared generators, then deprecate it after generated-output comparison.
-
-### Phase 5: verification
-
-1. Run `bash -n` and ShellCheck on maintained scripts.
-2. Test generation with fake `tleap`, `pmemd.cuda`, `cpptraj`, `antechamber`, `parmchk2`, and `sbatch` commands.
-3. Compare masks, ion counts, generated filenames, restart chaining, and scheduler directives against compatibility fixtures.
-4. Perform cluster smoke runs for monomer, symmetric dimer, asymmetric dimer, and custom-AA systems before removing legacy wrappers.
-
-## Safety notes
-
-- Verify residue numbering and restraint masks from the actual PDB before running.
-- Do not change force fields, water models, salt counts, or ensemble settings during refactoring without an explicit protocol decision.
-- Run destructive organization scripts only on a backed-up or disposable directory.
-- The current worktree contains historical file moves and modifications outside this README; those changes are intentionally preserved.
