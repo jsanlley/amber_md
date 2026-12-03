@@ -23,28 +23,23 @@ The repository holds code only, and the scripts never write into it. Code and da
 
 For example:
 ```
-data/my_project/
-├── mpro_apo_monomer.pdb       # apo protein
-├── mpro_apo_monomer.conf      # SYSTEM_NAME=mpro_apo_monomer, NRES=306, LIGAND_MODE=none
-├── mpro_lig_monomer.pdb       # protein + noncovalent ligand (residue LIG after the protein)
+data/model/
+├── protein.pdb       # apo protein
+├── protein.conf      # SYSTEM_NAME=mpro_apo_monomer, NRES=306, LIGAND_MODE=none
+├── aa_ligand.pdb       # protein + noncovalent ligand (residue LIG after the protein)
 ├── LIG.pdb                    # the ligand alone (no CONECT records)
-├── mpro_lig_monomer.conf      # SYSTEM_NAME=mpro_lig_monomer, NRES=306, LIGAND_MODE=noncovalent, LIGAND_NAME=LIG
-├── mpro_apo_monomer/          # model folders, created by make_md.sh (layout below)
-└── mpro_lig_monomer/
-projects/my_project/
-├── README.md
-├── mpro_apo_monomer -> ../../data/my_project/mpro_apo_monomer
-└── mpro_lig_monomer -> ../../data/my_project/mpro_lig_monomer
+├── ligand.conf      # SYSTEM_NAME=mpro_lig_monomer, NRES=306, LIGAND_MODE=noncovalent, LIGAND_NAME=LIG
+├── protein_model/          # model folders, created by make_md.sh (layout below)
+└── protein_ligand_model/
 ```
 Start each configuration from `config/example.conf`. The pdb file name must match `PDB` in the configuration (default `<SYSTEM_NAME>.pdb`). Then, from `data/my_project/`:
 ```bash
-~/tools/amber_md/make_md.sh mpro_apo_monomer.pdb mpro_apo_monomer.conf   # creates data/my_project/mpro_apo_monomer/
-~/tools/amber_md/make_md.sh mpro_lig_monomer.pdb mpro_lig_monomer.conf   # also copies LIG.pdb into the model folder
+~/tools/amber_md/make_md.sh protein.pdb apo_protein.conf   # creates data/project/protein_model/
+~/tools/amber_md/make_md.sh protein.pdb protein_ligand.conf   # also copies LIG.pdb into the model folder
 ```
 and link the model folders into the project, from `projects/my_project/`:
 ```bash
-ln -s ../../data/my_project/mpro_apo_monomer .
-ln -s ../../data/my_project/mpro_lig_monomer .
+ln -s ../../data/my_project/protein.
 ```
 Each `make_md.sh` command creates a model folder next to the pdb (layout below) and writes the inputs and run scripts of every stage; nothing is run yet (see "Workflow"). The generated run scripts call the repository scripts by their absolute paths, so keep the repository where it was cloned (or run `make_md.sh --force` again after moving it).
 
