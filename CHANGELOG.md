@@ -336,3 +336,7 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - `tests/make_fixtures.sh`, run in a scratch copy of the repo with `tests/fixtures` removed, regenerates fixtures identical to `tests/fixtures/` (`diff -r`).
   - `make_md.sh` still generates every stage in a fresh scratch model folder.
 - **Later (Javier, important, after the refactor):** re-evaluate how the outputs are organized, especially the processed trajectories (`processed/`, the `<sys>_*_aligned.nc` in each stage) and the data each step writes in min, heat, equil and prod (mdout/rst/nc/info, `dat/*.dat` + `.png`, snapshot pdbs).
+- Committed M7 (70dd8aa), with the project `CLAUDE.md` path line updated to `legacy/old_md_scripts`.
+- **Fix: `config/example.conf` ion counts.** It still set `NA_SALT=52 CL_SALT=52 NA_NEUTRAL=4` uncommented, as "required". Values set in a config override the ions calculated from the test solvation, so a config copied from the example would silently get the legacy 52 + 4.
+  - They are now commented out, documented as optional overrides of the calculation (`parm/calc_ions.sh`), and `CL_NEUTRAL` was added.
+  - Checked: a config copied from the example (with `LIGAND_MODE=none`) generates every stage with `make_md.sh`, and its `run_parm.sh` passes the calculated ions to `write_build.sh`. `check_configs.sh` passes; the test configs are unaffected.
