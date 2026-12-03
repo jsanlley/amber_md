@@ -2,8 +2,9 @@
 
 # Starting with a prepared pdb file, create the model directory tree used by the
 # amber_md scripts to store the outputs of each stage (see README.md, "Output layout").
+# The model directory is named md/ by default, not after the pdb (give model_dir to name it).
 #
-# model/
+# md/
 #   <structure>.pdb
 #   parm/          antechamber/ (if a ligand is present), tleap/ (topology files)
 #   prep/          min/, heat/, equil/,
@@ -19,7 +20,7 @@ set -euo pipefail
 usage() {
     echo "Usage: $0 <structure.pdb> [model_dir]" >&2
     echo "  structure.pdb  prepared pdb (hydrogens, caps, ligand naming; see README 'Input structure')" >&2
-    echo "  model_dir      directory to create (default: pdb)" >&2
+    echo "  model_dir      directory to create (default: md)" >&2
     exit 2
 }
 
@@ -30,7 +31,7 @@ pdb=$1
 [[ $pdb == *.pdb ]] || { echo "expected a .pdb file: $pdb" >&2; exit 2; }
 
 structure=$(basename "$pdb" .pdb)
-model=${2:-pdb}
+model=${2:-md}
 
 # Stage directories (relative to the model directory)
 stage_dirs=(

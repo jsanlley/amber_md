@@ -15,7 +15,7 @@
 # the system config by their absolute paths, as they are at generation time.
 #
 # Usage: parm/make_parm_apo.sh [-f|--force] <system.conf> [parm_dir]
-#   parm_dir  default: parm (relative to the current directory, i.e. the model directory,
+#   parm_dir  default: parm (relative to the current directory, i.e. the model directory, md/ by default,
 #             which holds the PDB, see make_filetree.sh)
 #   --force   overwrite files in a parm_dir that was already generated
 
