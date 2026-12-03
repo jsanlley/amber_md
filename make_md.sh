@@ -3,13 +3,13 @@
 # Set up a model folder for a system in one command: create the filetree from the prepared pdb,
 # then write the inputs and run scripts of every stage (README "Workflow", Part 1):
 #
-#   make_filetree.sh                      model/{parm,prep,prod/1,processed} + the pdb
+#   make_filetree.sh                      model/{parm,prep,prep/prod/1,processed} + the pdb
 #   parm/make_parm_<apo|ncov|cov>.sh      picked from LIGAND_MODE (none, noncovalent, covalent)
 #   prep/make_prep.sh                     prep/{min,heat,equil} + prep/run_prep.sh
-#   prod/make_prod.sh                     prod/1
+#   prep/make_prod.sh                     prep/prod/1
 #
 # Generates only; nothing is run. The stages are then run and checked one at a time:
-#   parm/run_parm.sh -> prep/run_prep.sh -> prod/1/run_prod.sh (or sbatch run_prod.slurm)
+#   parm/run_parm.sh -> prep/run_prep.sh -> prep/prod/1/run_prod.sh (or sbatch run_prod.slurm)
 #
 # Ligand systems: the parm stage also needs the ligand files in the model folder (LIGAND_PDB;
 # covalent: also LIGAND_MC). They are copied from the folder of structure.pdb when they are there
@@ -73,8 +73,8 @@ cd "$model"
 
 bash "$here/parm/$make_parm" "${force_flag[@]}" "$conf"
 bash "$here/prep/make_prep.sh" "${force_flag[@]}" "$conf"
-bash "$here/prod/make_prod.sh" "${force_flag[@]}" "$conf"
+bash "$here/prep/make_prod.sh" "${force_flag[@]}" "$conf"
 
 echo
 echo "model folder ready: $model"
-echo "next: $model/parm/run_parm.sh, then $model/prep/run_prep.sh, then production (prod/1)"
+echo "next: $model/parm/run_parm.sh, then $model/prep/run_prep.sh, then production (prep/prod/1)"

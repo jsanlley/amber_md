@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Write the AMBER production input and run scripts for the first replica (prod/1).
+# Write the AMBER production input and run scripts for the first replica (prep/prod/1).
 #
 # Production is NPT (Langevin + Berendsen barostat), run in PROD_SEGMENTS segments of PROD_NS
 # each; segment 1 continues the end of equilibration (read in place from prep/equil), segment i
@@ -13,16 +13,21 @@
 #   run_prod.slurm   SLURM run (Delta; header from the SCHED_* config values)
 #   process_prod.cpptraj   run at the end of both run scripts:
 #       dat/<system>_prodN_{temp,press,dens,energy}.dat   thermo series per segment (replica folder)
-#       and in model/processed (PROCESSED), from every PROD_PROCESS_STRIDE-th frame of the active
-#       segments, autoimaged and fitted on FIT_MASK to the first frame, per replica (rep<N>):
-#       dat/rmsd/<system>_rep<N>_prod_rmsd.dat        heavy-atom RMSD vs the first frame
-#       dat/rmsf/<system>_rep<N>_prod_rmsf.dat        backbone RMSF by residue (RMSF_MASK)
+#       and in model/processed/prod (PROCESSED/prod), from every PROD_PROCESS_STRIDE-th frame of
+#       the active segments, autoimaged and fitted on FIT_MASK to the first frame, per replica
+#       (rep<N>):
+#       rmsd/dat/<system>_rep<N>_prod_rmsd.dat        heavy-atom RMSD vs the first frame
+#       rmsf/dat/<system>_rep<N>_prod_rmsf.dat        backbone RMSF by residue (RMSF_MASK)
 #       trajectories/<system>_rep<N>_prod_aligned{,_dry}.nc   solvated and dry (STRIP_MASK removed)
-#       <system>_dry.prmtop                           topology of the dry files
 #       pdb/<system>_rep<N>_prod_{first,last,average}_dry.pdb, and
 #       pdb/<system>_rep<N>_prod_every<PDB_FRAME_STRIDE>_dry.pdb   (multi-model)
+#       and model/processed/<system>_dry.prmtop (DRY_PRMTOP), the topology of the dry files
 #
-# Replicas: only prod/1 is written. Copy it for more replicas, e.g. from prod/:
+# Paths: TOPOLOGY, PROCESSED and DRY_PRMTOP are written relative to a prep stage folder
+# (prep/min, prep/heat, prep/equil; lib/common.sh). A replica folder (prep/prod/<rep>) is one
+# level deeper, so this script prefixes the relative ones with '../'.
+#
+# Replicas: only prep/prod/1 is written. Copy it for more replicas, e.g. from prep/prod/:
 #   cp -r 1 2
 #   cp -r 1 3
 # The replica number N is the folder name, read when the run script runs and passed to cpptraj
@@ -30,8 +35,8 @@
 #
 # Generates only; the run scripts are executed (or submitted) separately.
 #
-# Usage: prod/make_prod.sh [-f|--force] <system.conf> [out_dir]
-#   out_dir   default: prod/1 (relative to the current directory, i.e. the model directory)
+# Usage: prep/make_prod.sh [-f|--force] <system.conf> [out_dir]
+#   out_dir   default: prep/prod/1 (relative to the current directory, i.e. the model directory)
 #   --force   overwrite files in an out_dir that was already generated
 
 set -euo pipefail
@@ -58,7 +63,15 @@ require_int PROD_PROCESS_STRIDE "$PROD_PROCESS_STRIDE"
 [[ $PROD_ACTIVE_SEGMENTS -le $PROD_SEGMENTS ]] ||
     die "PROD_ACTIVE_SEGMENTS ($PROD_ACTIVE_SEGMENTS) cannot exceed PROD_SEGMENTS ($PROD_SEGMENTS)"
 
-out=${2:-prod/1}
+# one level deeper than a prep stage folder (see 'Paths' above); absolute paths are kept
+deeper() {
+    if [[ $1 == /* ]]; then echo "$1"; else echo "../$1"; fi
+}
+TOPOLOGY=$(deeper "$TOPOLOGY")
+PROCESSED=$(deeper "$PROCESSED")
+DRY_PRMTOP=$(deeper "$DRY_PRMTOP")
+
+out=${2:-prep/prod/1}
 make_stage_dir "$out" "$force" || exit 0
 
 nstlim=$(steps_from_ps "$((PROD_NS * 1000))")
@@ -95,7 +108,7 @@ EOF
 # prod_lines: the chained pmemd.cuda commands for all segments; segments after
 # PROD_ACTIVE_SEGMENTS are commented out
 prod_lines() {
-    local i prev=../../prep/equil/equil prefix
+    local i prev=../../equil/equil prefix
     for ((i = 1; i <= PROD_SEGMENTS; i++)); do
         prefix=""
         [[ $i -gt $PROD_ACTIVE_SEGMENTS ]] && prefix="#"
@@ -109,7 +122,7 @@ prod_lines() {
 # the heavy-atom RMSD, RMSF, solvated and dry trajectories and dry pdbs. When more segments are
 # enabled, regenerate with PROD_ACTIVE_SEGMENTS raised. '$REP' is a cpptraj variable (replica).
 s=$SYSTEM_NAME
-p=$PROCESSED
+p=$PROCESSED/prod
 r="${s}_rep\$REP"
 {
     echo "# 1. temperature, pressure, density and energies over the production segments"
@@ -126,7 +139,7 @@ r="${s}_rep\$REP"
     echo "# 2. autoimage and align the production trajectory to its first frame (heavy-atom RMSD,"
     echo "#    backbone RMSF), solvated and dry, with the dry average structure"
     cpptraj_process "$p/trajectories/${r}_prod_aligned.nc" "$p/trajectories/${r}_prod_aligned_dry.nc" \
-        "$p/dat/rmsd/${r}_prod_rmsd.dat" "$p/dat/rmsf/${r}_prod_rmsf.dat" \
+        "$p/rmsd/dat/${r}_prod_rmsd.dat" "$p/rmsf/dat/${r}_prod_rmsf.dat" \
         "$p/pdb/${r}_prod_average_dry.pdb" "${trajins[@]}"
     echo
     echo "# 3. dry pdbs: first and last frame, and every ${PDB_FRAME_STRIDE}th frame (multi-model)"
@@ -142,7 +155,7 @@ process_lines() {
     echo
     echo "# Run analysis script to process the production trajectory (replica number = folder name)"
     echo "mkdir -p dat"
-    processed_dirs
+    processed_dirs prod
     echo "rep=\$(basename \"\$PWD\")"
     echo "{ echo \"set REP = \$rep\"; cat process_prod.cpptraj; } | cpptraj"
 }
@@ -157,8 +170,8 @@ process_lines() {
     prod_lines
     process_lines
     echo
-    echo "# Plot the data files (dat/*.dat -> plots/*.png, here and in processed)"
-    plot_line . "$PROCESSED"
+    echo "# Plot the data files (dat/*.dat -> plots/*.png, here and in processed/prod/{rmsd,rmsf})"
+    plot_line . "$PROCESSED/prod/rmsd" "$PROCESSED/prod/rmsf"
 } > "$out/run_prod.sh"
 chmod +x "$out/run_prod.sh"
 

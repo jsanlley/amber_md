@@ -26,7 +26,8 @@
 #   cpptraj_dry_frames <dry.nc> <out.pdb> <frames> [pdb options]
 #                                          frames of the dry trajectory as a pdb, read with the
 #                                          [dry] topology ('lastframe', '1 1', '1 last N', ...)
-#   processed_dirs                         'mkdir -p' line for the model/processed folders
+#   processed_dirs <stage>                 'mkdir -p' line for the model/processed/<stage> folders
+#                                          (equil, prod): trajectories/, pdb/, rmsd/dat/, rmsf/dat/
 #   plot_line [dir...]                     analyze_md.py call that plots <dir>/dat/**.dat ->
 #                                          <dir>/plots/** (local run scripts, after the
 #                                          processing; PLOT_PYTHON; default dir '.'), with a
@@ -103,7 +104,8 @@ cpptraj_dry_frames() {
 }
 
 processed_dirs() {
-    echo "mkdir -p $PROCESSED/pdb $PROCESSED/trajectories $PROCESSED/dat/rmsd $PROCESSED/dat/rmsf"
+    local d=$PROCESSED/$1
+    echo "mkdir -p $d/trajectories $d/pdb $d/rmsd/dat $d/rmsf/dat"
 }
 
 cpptraj_lastframe() {

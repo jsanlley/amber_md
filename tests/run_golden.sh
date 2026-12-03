@@ -22,7 +22,8 @@
 #               round), heat (TEMP, energies, aligned trajectory, <system>_heated.pdb from cpptraj
 #               instead of legacy ambpdb), equil (TEMP/PRESS/Density/energies, heavy-atom RMSD;
 #               no ambpdb), prod (thermo, RMSD and 'run' added to the legacy aligned trajectory)
-#   processed   equil and prod write their trajectory products to model/processed (2026-12-03):
+#   processed   equil and prod write their trajectory products to model/processed/{equil,prod}
+#               (2026-12-03; equil also writes a backbone RMSF):
 #               every EQUIL_PROCESS_STRIDE/PROD_PROCESS_STRIDE-th frame, fitted to the first
 #               frame ('rms fit ... first'), solvated trajectory via 'outtraj', then 'strip
 #               STRIP_MASK nobox parmout' + dry trajectory; prod adds RMSF, a dry average and dry
@@ -37,7 +38,7 @@
 #   equil       one process_equil.cpptraj for every system (legacy: combine_equil.cpptraj in the
 #               stage scripts, none in the monolithic one), and the representative pdb is the
 #               last frame via a second 'lastframe' pass (legacy: onlyframes 50 50 1)
-#   prod        prod/1 holds prod.mdin, run_prod.sh and run_prod.slurm (legacy: the stage scripts
+#   prod        prep/prod/1 holds prod.mdin, run_prod.sh and run_prod.slurm (legacy: the stage scripts
 #               write no run_prod.sh; the monolithic one writes run_prod.slurm next to prod/, so
 #               its fixture is assembled from prod/1 + that file); process_prod.cpptraj (M5)
 #   build       legacy tleap inputs are compared as tleap_build.in; protein_ligand noncovalent has
@@ -70,7 +71,7 @@ case "$stage" in
     min)   generator=$repo/prep/make_min.sh;   substages=(.) ;;
     heat)  generator=$repo/prep/make_heat.sh;  substages=(.) ;;
     equil) generator=$repo/prep/make_equil.sh; substages=(.) ;;
-    prod)  generator=$repo/prod/make_prod.sh;  substages=(.) ;;
+    prod)  generator=$repo/prep/make_prod.sh;  substages=(.) ;;
     build) generator=$repo/parm/write_build.sh; substages=(.) ;;
     parm_ncov) generator=$repo/parm/make_parm_ncov.sh; substages=(.) ;;
     parm_cov)  generator=$repo/parm/make_parm_cov.sh;  substages=(.) ;;

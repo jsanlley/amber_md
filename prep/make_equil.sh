@@ -11,12 +11,13 @@
 #
 # process_equil.cpptraj (run at the end of run_equil.sh) produces, for every system:
 #   dat/<system>_{requil,equil}_{temp,press,dens,energy}.dat   thermo series (stage folder)
-#   and in model/processed (PROCESSED), from every EQUIL_PROCESS_STRIDE-th frame of equil,
-#   autoimaged and fitted on FIT_MASK to the first frame:
-#   dat/rmsd/<system>_equil_rmsd.dat                   heavy-atom RMSD vs the first frame
+#   and in model/processed/equil (PROCESSED/equil), from every EQUIL_PROCESS_STRIDE-th frame of
+#   equil, autoimaged and fitted on FIT_MASK to the first frame:
+#   rmsd/dat/<system>_equil_rmsd.dat                   heavy-atom RMSD vs the first frame
+#   rmsf/dat/<system>_equil_rmsf.dat                   backbone RMSF by residue (RMSF_MASK)
 #   trajectories/<system>_equil_aligned{,_dry}.nc      solvated and dry (STRIP_MASK removed)
-#   <system>_dry.prmtop                                topology of the dry files
 #   pdb/<system>_equilibrated{,_dry}.pdb               last frame (picked by cpptraj)
+#   and model/processed/<system>_dry.prmtop (DRY_PRMTOP), the topology of the dry files
 #
 # Generates only; run_equil.sh is executed separately.
 #
@@ -105,8 +106,9 @@ cat > "$out/equil.mdin" << EOF
 EOF
 
 # cpptraj script: temperature, pressure, density and energies of requil and equil; autoimaged,
-# aligned equilibration trajectory (solvated and dry) with the heavy-atom RMSD; last frame as pdbs
-p=$PROCESSED
+# aligned equilibration trajectory (solvated and dry) with the heavy-atom RMSD and backbone RMSF;
+# last frame as pdbs
+p=$PROCESSED/equil
 {
     echo "# 1. temperature, pressure, density and energies over the equilibration runs"
     for stage in requil equil; do
@@ -118,9 +120,10 @@ p=$PROCESSED
     done
     echo
     echo "# 2. autoimage and align the equilibration trajectory to its first frame (every"
-    echo "#    ${EQUIL_PROCESS_STRIDE}th frame; heavy-atom RMSD), solvated and dry"
+    echo "#    ${EQUIL_PROCESS_STRIDE}th frame; heavy-atom RMSD, backbone RMSF), solvated and dry"
     cpptraj_process "$p/trajectories/${s}_equil_aligned.nc" "$p/trajectories/${s}_equil_aligned_dry.nc" \
-        "$p/dat/rmsd/${s}_equil_rmsd.dat" - - "trajin ${s}_equil.nc 1 last $EQUIL_PROCESS_STRIDE"
+        "$p/rmsd/dat/${s}_equil_rmsd.dat" "$p/rmsf/dat/${s}_equil_rmsf.dat" - \
+        "trajin ${s}_equil.nc 1 last $EQUIL_PROCESS_STRIDE"
     echo
     echo "# 3. last frame of the aligned trajectory as the representative structure (solvated and dry)"
     cpptraj_lastframe "$p/trajectories/${s}_equil_aligned.nc" "$p/pdb/${s}_equilibrated.pdb"
@@ -143,11 +146,11 @@ p=$PROCESSED
     echo
     echo "# Run analysis script to check equilibration"
     echo "mkdir -p dat"
-    processed_dirs
+    processed_dirs equil
     echo "cpptraj -i process_equil.cpptraj"
     echo
-    echo "# Plot the data files (dat/*.dat -> plots/*.png, here and in processed)"
-    plot_line . "$PROCESSED"
+    echo "# Plot the data files (dat/*.dat -> plots/*.png, here and in processed/equil/{rmsd,rmsf})"
+    plot_line . "$PROCESSED/equil/rmsd" "$PROCESSED/equil/rmsf"
 } > "$out/run_equil.sh"
 chmod +x "$out/run_equil.sh"
 

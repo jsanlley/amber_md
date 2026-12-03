@@ -6,9 +6,9 @@
 # model/
 #   <structure>.pdb
 #   parm/          antechamber/ (if a ligand is present), tleap/ (topology files)
-#   prep/          min/, heat/, equil/
-#   prod/          1/ (first replica; prod/make_prod.sh writes it, copy it for more: cp -r 1 2)
-#   processed/     clustered/ (MDance output)
+#   prep/          min/, heat/, equil/,
+#                  prod/1/ (first replica; prep/make_prod.sh writes it, copy it for more: cp -r 1 2)
+#   processed/     equil/ and prod/ are made by the run scripts
 #
 # The script only creates directories and copies the pdb; it does not run anything.
 # Re-running it on an existing model directory is safe: existing directories are kept
@@ -39,8 +39,8 @@ stage_dirs=(
     prep/min
     prep/heat
     prep/equil
-    prod/1                      # first replica; more are copies of it (cp -r 1 2)
-    processed/clustered         # MDance output
+    prep/prod/1                 # first replica; more are copies of it (cp -r 1 2)
+    processed                   # processed trajectories (equil/, prod/ made by the run scripts)
 )
 
 for dir in "${stage_dirs[@]}"; do

@@ -3,7 +3,7 @@
 Plot the cpptraj data files of the MD stages (README "Workflow": process_<stage>.cpptraj).
 
 Every stage's processing writes its data files to <stage>/dat (min, heat, equil, prod/N), and
-equil/prod also to model/processed/dat/{rmsd,rmsf}. This script reads each dat/**/*.dat and
+equil/prod also to model/processed/{equil,prod}/{rmsd,rmsf}/dat. This script reads each dat/**/*.dat and
 writes a plot with the same name to the matching plots/ folder (.png): one subplot per data
 column, stacked, against the first column (Nstep, Time, Frame or Res).
 
@@ -12,16 +12,17 @@ column, stacked, against the first column (Nstep, Time, Frame or Res).
                dat/<sys>_{rheat,heat}_energy.dat    Etot, EPtot, EKtot
     equil      dat/<sys>_{requil,equil}_{temp,press,dens,energy}.dat
     prod       dat/<sys>_prodN_{temp,press,dens,energy}.dat
-    processed  dat/rmsd/<sys>_equil_rmsd.dat, dat/rmsd/<sys>_rep<N>_prod_rmsd.dat (heavy-atom RMSD)
-               dat/rmsf/<sys>_rep<N>_prod_rmsf.dat (backbone RMSF by residue)
-               -> plots/rmsd/, plots/rmsf/
+    processed  equil/rmsd/dat/<sys>_equil_rmsd.dat, prod/rmsd/dat/<sys>_rep<N>_prod_rmsd.dat
+               (heavy-atom RMSD) -> rmsd/plots/
+               equil/rmsf/dat/<sys>_equil_rmsf.dat, prod/rmsf/dat/<sys>_rep<N>_prod_rmsf.dat
+               (backbone RMSF by residue) -> rmsf/plots/
 
 Each run script calls it at the end, after the processing (run_min.sh, run_heat.sh,
-run_equil.sh and run_prod.sh, these two also on ../../processed). Needs numpy and matplotlib
-only (e.g. the python of amber/22).
+run_equil.sh and run_prod.sh, these two also on processed/<stage>/rmsd and processed/<stage>/rmsf).
+Needs numpy and matplotlib only (e.g. the python of amber/22).
 
 Usage: analyze_md.py [--ylim KEY=MIN:MAX ...] [dir ...]
-    dir      folder(s) holding dat/ (a stage folder or model/processed; default: the current directory)
+    dir      folder(s) holding dat/ (a stage folder or processed/<stage>/{rmsd,rmsf}; default: the current directory)
     --ylim   fixed y-axis range for one quantity, by its data set name (TEMP, PRESS, Density, Etot,
              EPtot, EKtot, GMAX, RMS, rmsd_heavy, rmsf), e.g. --ylim TEMP=300:320 --ylim rmsf=0:4;
              MIN or MAX may be left empty (PRESS=:500). Repeat it for several quantities; the
@@ -157,7 +158,7 @@ def plot_dat(path, plot_dir, ylims=None):
 def main():
     parser = argparse.ArgumentParser(description='Plot the dat/*.dat files of MD stages.')
     parser.add_argument('stage_dirs', nargs='*', default=['.'],
-                        help='folder(s) holding dat/: a stage folder or model/processed '
+                        help='folder(s) holding dat/: a stage folder or processed/<stage>/{rmsd,rmsf} '
                              '(default: current directory)')
     parser.add_argument('--ylim', action='append', metavar='KEY=MIN:MAX',
                         help='fixed y range for one quantity (repeatable), e.g. TEMP=300:320')

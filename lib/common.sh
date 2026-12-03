@@ -91,8 +91,11 @@ load_config() {
 #   PDB                   <SYSTEM_NAME>.pdb          (structure loaded by tleap)
 #   TOPOLOGY              ../../parm/tleap/<SYSTEM_NAME>_solvated
 #                         solvated prmtop/inpcrd without extension, relative to a stage folder
-#                         (prep/min, prep/heat, prep/equil, prod/<rep>): stages read it in place
-#   PROCESSED             ../../processed            (model/processed, relative to a stage folder)
+#                         (prep/min, prep/heat, prep/equil): stages read it in place; the
+#                         replica folders (prep/prod/<rep>) are one level deeper, and
+#                         prep/make_prod.sh adds the '../' to TOPOLOGY, PROCESSED and DRY_PRMTOP
+#   PROCESSED             ../../processed            (model/processed, relative to a stage folder;
+#                         equil and prod write to PROCESSED/equil and PROCESSED/prod)
 #   DRY_PRMTOP            PROCESSED/<SYSTEM_NAME>_dry.prmtop   (written by process_equil/prod)
 # Ligand parameter files loaded by tleap (names as written by the protein_ligand parm scripts,
 # legacy/old_md_scripts/0-parm/old_protein*/1-make_parm.sh):
