@@ -2,7 +2,7 @@
 Scripts in this directory prepare and run AMBER molecular dynamics simulations, including input and shell scripts for `pmemd.cuda`.
 The scripts in this repository:
 - organize a structure within a directory with the filetree described below;
-- write simulation, run, and analysis scripts into the target project directory, from one configuration file per system (`config/example.conf`; protocol defaults in `config/defaults.conf`).
+- write simulation, run, and analysis scripts into the target data directory (outside the repository), from one configuration file per system (`config/example.conf`; protocol defaults in `config/defaults.conf`).
 
 The preparation process follows a modular approach, where users check the outputs at each stage of the preparation process by running dedicated scripts for each stage. Every stage processes its own outputs with cpptraj and plots them (data in `<stage>/dat/`, plots in `<stage>/plots/`).
 
@@ -17,30 +17,45 @@ Clone the repository once, anywhere:
 git clone https://github.com/jsanlley/amber_md.git ~/tools/amber_md
 ```
 
-The scripts never write into the repository. Keep the structures to simulate in a separate project directory, one prepared pdb and one configuration file per system, for example:
+The repository holds code only, and the scripts never write into it. Code and data are kept apart:
+- **data directory:** the structures to simulate (one prepared pdb and one configuration file per system) and the model folders the scripts create, with every simulation's outputs;
+- **project directory:** the analysis of a project; it links only the model folders it uses (symbolic links), so the simulation data are never copied.
+
+For example:
 ```
-my_project/
+data/my_project/
 ├── mpro_apo_monomer.pdb       # apo protein
 ├── mpro_apo_monomer.conf      # SYSTEM_NAME=mpro_apo_monomer, NRES=306, LIGAND_MODE=none
 ├── mpro_lig_monomer.pdb       # protein + noncovalent ligand (residue LIG after the protein)
 ├── LIG.pdb                    # the ligand alone (no CONECT records)
-└── mpro_lig_monomer.conf      # SYSTEM_NAME=mpro_lig_monomer, NRES=306, LIGAND_MODE=noncovalent, LIGAND_NAME=LIG
+├── mpro_lig_monomer.conf      # SYSTEM_NAME=mpro_lig_monomer, NRES=306, LIGAND_MODE=noncovalent, LIGAND_NAME=LIG
+├── mpro_apo_monomer/          # model folders, created by make_md.sh (layout below)
+└── mpro_lig_monomer/
+projects/my_project/
+├── README.md
+├── mpro_apo_monomer -> ../../data/my_project/mpro_apo_monomer
+└── mpro_lig_monomer -> ../../data/my_project/mpro_lig_monomer
 ```
-Start each configuration from `config/example.conf`. The pdb file name must match `PDB` in the configuration (default `<SYSTEM_NAME>.pdb`). Then, from `my_project/`:
+Start each configuration from `config/example.conf`. The pdb file name must match `PDB` in the configuration (default `<SYSTEM_NAME>.pdb`). Then, from `data/my_project/`:
 ```bash
-~/tools/amber_md/make_md.sh mpro_apo_monomer.pdb mpro_apo_monomer.conf   # creates my_project/mpro_apo_monomer/
+~/tools/amber_md/make_md.sh mpro_apo_monomer.pdb mpro_apo_monomer.conf   # creates data/my_project/mpro_apo_monomer/
 ~/tools/amber_md/make_md.sh mpro_lig_monomer.pdb mpro_lig_monomer.conf   # also copies LIG.pdb into the model folder
 ```
-Each command creates a model folder next to the pdb (layout below) and writes the inputs and run scripts of every stage; nothing is run yet (see "Workflow"). The generated run scripts call the repository scripts by their absolute paths, so keep the repository where it was cloned (or run `make_md.sh --force` again after moving it).
+and link the model folders into the project, from `projects/my_project/`:
+```bash
+ln -s ../../data/my_project/mpro_apo_monomer .
+ln -s ../../data/my_project/mpro_lig_monomer .
+```
+Each `make_md.sh` command creates a model folder next to the pdb (layout below) and writes the inputs and run scripts of every stage; nothing is run yet (see "Workflow"). The generated run scripts call the repository scripts by their absolute paths, so keep the repository where it was cloned (or run `make_md.sh --force` again after moving it).
 
-A complete worked example (SARS-CoV-2 main protease monomer with covalently bound nirmatrelvir, run end to end) is kept with the data, outside the repository: `data/test_md_project/` on the lab storage (`/net/gpfs-amarolab/jsanlleyhernandez`), linked from `projects/test_md_project/`; see its `README.md`.
+A complete worked example (SARS-CoV-2 main protease monomer with covalently bound nirmatrelvir, run end to end) follows this layout, outside the repository: `data/test_md_project/` on the lab storage (`/net/gpfs-amarolab/jsanlleyhernandez`), linked from `projects/test_md_project/`; see `data/test_md_project/README.md`. New test systems go there too.
 
 ## Repository Structure
 ```
 amber_md/ (this repository)
 ├── make_md.sh             # one command: filetree + the inputs and run scripts of every stage (generation only)
 ├── make_filetree.sh       # model folder tree + the pdb
-├── analyze_md.py          # plots each stage's dat/*.dat -> plots/*.png (called by the run scripts)
+├── analyze_md.py          # plots dat/**/*.dat -> plots/**/*.png for each stage and processed/ (called by the run scripts; --ylim)
 ├── config/
 │   ├── defaults.conf      # protocol defaults (force fields, lengths, masks, run environment)
 │   └── example.conf       # documented per-system configuration template
@@ -66,7 +81,7 @@ Planned: `clean_pdb.sh`, `extract_ligand.sh`, `prepare_pdb.sh`, `make_prep_openm
 
 ## Output layout (for a given model file using these scripts)
 ```
-model/ # the structure you are working on (also found within the data directory)
+model/ # the structure you are working on (in the data directory, linked from the project)
 ├── <structure>.pdb
 ├── parm/ # small-molecule parametrization and system build
 │   ├── run_parm.sh        # ligand parameters -> test solvation -> ion counts -> build
