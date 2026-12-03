@@ -393,3 +393,10 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - A malformed value stops with a usage message.
 - New key `PLOT_YLIM` (`config/defaults.conf`, empty; example in `config/example.conf`), space-separated `KEY=MIN:MAX`. `plot_line` turns each entry into a `--ylim` in the local run scripts.
 - Checked: with `PLOT_YLIM='TEMP=300:320 PRESS=-500:500 rmsf=0:4'`, the generated run_min/run_prod lines carry the three `--ylim`, and the re-plotted prod temperature uses 300-320 K. Golden exit codes are unchanged (default empty), and `check_configs.sh` passes. The README notes are updated.
+
+### 2026-12-03: test system moved out of the repository (code and data apart)
+- Javier: code and data in separate places. The repository keeps the code only.
+- `system/` (inputs + the git-ignored model folder with every run's outputs, 166 MB) was copied to `/net/gpfs-amarolab/jsanlleyhernandez/data/test_md_project/` (= `/data/users/jsanlleyhernandez/data/...`) and checked identical (`diff -r`). Following the storage layout rule ("simulations run in data/, projects symlink the data subfolders they use"), `projects/test_md_project/` holds a README and a link `mpro_nirm_monomer -> ../../data/test_md_project/mpro_nirm_monomer`.
+- The inputs were regenerated in the new location (`make_md.sh --force`, no MD), so `run_parm.sh` points to the new config path. My scratch folder `scratch_gen` was deleted before the copy.
+- The moved README now describes the new location, how to run with `$AMBER_MD/make_md.sh`, and the `plots/` and `processed/` checks.
+- Removed from the repository with `git rm -r system` (history keeps it). The README points to the external worked example.

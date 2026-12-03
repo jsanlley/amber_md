@@ -33,7 +33,7 @@ Start each configuration from `config/example.conf`. The pdb file name must matc
 ```
 Each command creates a model folder next to the pdb (layout below) and writes the inputs and run scripts of every stage; nothing is run yet (see "Workflow"). The generated run scripts call the repository scripts by their absolute paths, so keep the repository where it was cloned (or run `make_md.sh --force` again after moving it).
 
-`system/` is a complete worked example (SARS-CoV-2 main protease monomer with covalently bound nirmatrelvir): see `system/README.md`.
+A complete worked example (SARS-CoV-2 main protease monomer with covalently bound nirmatrelvir, run end to end) is kept with the data, outside the repository: `data/test_md_project/` on the lab storage (`/net/gpfs-amarolab/jsanlleyhernandez`), linked from `projects/test_md_project/`; see its `README.md`.
 
 ## Repository Structure
 ```
@@ -60,7 +60,6 @@ amber_md/ (this repository)
 ├── prod/
 │   └── make_prod.sh       # makes only one replica first (1); additional replicas can be copied (cp -r 1 2)
 ├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh)
-├── system/                # worked example, run end to end
 └── legacy/                # the scripts this refactoring replaced (see legacy/README.md)
 ```
 Planned: `clean_pdb.sh`, `extract_ligand.sh`, `prepare_pdb.sh`, `make_prep_openmm.sh` (input files for OpenMM).
