@@ -428,3 +428,11 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 ### 2026-12-03: clustering moved to `ANALYSIS_README.md`
 - Javier: clustering (MDANCE) is also part of the separate analysis code, refactored next. `make_filetree.sh` no longer creates `processed/clustered/` (it creates `processed/`; the run scripts make `equil/` and `prod/`). README: `clustered/` removed from the output layout, Workflow Part 2 step 2 removed (clustering joins the pointer to `ANALYSIS_README.md`), the intro and Repository Structure list clustering among the separate analyses. `ANALYSIS_README.md`: new Clustering (MDANCE) section with the old `processed/clustered/{kmeans,mdance-nani}` layout.
 - README Workflow (Javier): Part 2 removed (its only step pointed to a `process_prod.sh` that doesn't exist); Part 1 gains step 7, checking the processed trajectories in `processed/{equil,prod}`, followed by the pointer to `ANALYSIS_README.md`. The "To do: re-evaluate how the outputs are organized" note is removed (done by this reorganization).
+
+### 2026-12-03: `run_parm.sh` reports its errors (screen + `parm/error.log`)
+- Javier: `run_parm.sh` exited without saying why when a step (usually tleap) failed. `run_parm_header` in `lib/tleap.sh` now writes:
+  - `set -Eeuo pipefail` and an `ERR` trap that prints the failing command, its line and exit status;
+  - all stderr sent to the screen and to `parm/error.log` (`exec 2> >(tee ...)`). The log starts fresh on each run (Javier's choice) and is deleted when the run reaches `Done!` (Javier's choice);
+  - `check_tleap` prints tleap's error lines (`Error`/`FATAL` with context) and its `Errors = ` summary line, not only "see <file>".
+- Existing model folders keep their old `run_parm.sh` until regenerated (`make_md.sh --force ...` or `parm/make_parm_<mode>.sh --force`).
+- Not changed yet: the other run scripts (`run_prep.sh`, `run_min.sh`, ..., `run_prod.sh`) still exit silently; same pattern could move into a shared helper (to discuss).

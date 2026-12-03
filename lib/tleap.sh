@@ -61,7 +61,8 @@ tleap_solvate_test() {
 #   parm_check_file <key> <file>   the file named by a config key must be a plain file name in
 #                                  the current (model) directory
 #   parm_write_tleap <parm_dir>    copies PDB into <parm_dir>/tleap and writes the test solvation
-#   run_parm_header <conf>         start of run_parm.sh: environment, paths, check_tleap
+#   run_parm_header <conf>         start of run_parm.sh: environment, paths, error.log + ERR trap,
+#                                  check_tleap
 #   run_parm_build                 PART 1 + PART 4 of run_parm.sh, run in parm/tleap:
 #                                  test solvation -> ion counts -> build
 # The generated run_parm.sh starts in the parm directory; a mode-specific block (PART 2-3,
@@ -81,16 +82,31 @@ run_parm_header() {
     cat << RUN
 #!/bin/bash
 
-set -euo pipefail
+# -E: the ERR trap below also fires inside functions and command substitutions
+set -Eeuo pipefail
 $LOCAL_ENV_SETUP
 
 amber_md=$AMBER_MD_ROOT
 conf=$1
 cd "\$(dirname "\$0")"
 
-# tleap exits 0 even when the input has errors: check its summary line
+# Errors go to the screen and to parm/error.log (fresh on each run, deleted when the run
+# succeeds); a failing command reports itself and its line instead of exiting silently
+log=\$PWD/error.log
+: > "\$log"
+exec 2> >(tee -a "\$log" >&2)
+trap 'echo "FAILED (exit \$?) at line \$LINENO: \$BASH_COMMAND" >&2' ERR
+
+# tleap exits 0 even when the input has errors: check its summary line, and print the
+# error lines of its output (tleap writes them there, not to the screen)
 check_tleap() {
-    grep -q "Errors = 0;" "\$1" || { echo "tleap reported errors, see \$1" >&2; exit 1; }
+    grep -q "Errors = 0;" "\$1" && return
+    {
+        echo "tleap reported errors in \$PWD/\$1:"
+        grep -E -B1 -A2 'Error|FATAL' "\$1" || true
+        grep -E 'Errors = ' "\$1" || echo "(no 'Errors =' summary line: tleap did not finish)"
+    } >&2
+    exit 1
 }
 RUN
 }
@@ -110,6 +126,7 @@ echo 'Building solvated system...'
 bash "$amber_md/parm/write_build.sh" --force $ions "$conf" .
 tleap -f tleap_build.in > tleap_build.out
 check_tleap tleap_build.out
+rm -f "$log"
 echo 'Done!'
 RUN
 }
