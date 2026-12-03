@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off, M5.2 per-stage processing done; M5.3 run_prep.sh + make_md.sh + system/ test system: parm done, prep/prod running → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off, M5.2 per-stage processing done; M5.3 run_prep.sh + make_md.sh + system/ test system: parm + prep done, heat now continues rheat velocities, equil/prod rerunning → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -250,3 +250,14 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - `run_antechamber.sh` now drops those lines from `<prefix>_ff19SB.frcmod` (`sed -i '/ATTN, need revision/d'`), which reproduces the reference `.frcmod1`. The original parametrization had done the same.
   - The test system's existing frcmod was fixed in place and the build rerun, without rerunning antechamber. SG–C5 is now 249.8 kcal/mol/Å², 1.781 Å.
 - Golden: `parm_cov` gets one new accepted line (the sed), documented in `run_golden.sh`. The parm_cov/build/prep exit codes are unchanged from HEAD; parm_ncov and `check_configs.sh` pass.
+- Committed the above (c47ff7b).
+- system/ prep, first chain (GPU 1, 1 min 48 s, exit 0):
+  - min: EPtot drops in every round, from −176,080 (min1 start) to −290,190 (min5 end), final GMAX 2.5; min4 ran (ligand).
+  - rheat: 0 → 311 K.
+  - equil: T 310.7 K; density 0.971 → 0.998 g/cc and pressure −337 bar, still settling after 2 + 2 ps; heavy-atom RMSD up to 0.73 Å.
+- **Heat fix (Javier):** `heat.mdin` used `ntx=1, tempi=TEMP`. It read only the rheat coordinates and drew new velocities, giving 452.7 K at step 0, back to 309 K by 0.2 ps.
+  - It now uses `irest=1, ntx=5` and continues rheat's coordinates and velocities. The `tempi` line is kept, with a note that it is ignored.
+  - Rerun side by side (`prep/heat_ntx5`): no step-0 frame, and the time continues from rheat (2.2–4.0 ps). First frame 309.7 K; mean 309.9 K vs 323.5 K before.
+  - requil, equil and prod already read velocities (`ntx=5, irest=0`). Whether they should use `irest=1` is still on the M6 list.
+  - The heat golden now differs by `irest=1/ntx=5`, an accepted difference documented in `run_golden.sh`.
+  - `prep/heat_ntx5` replaced `prep/heat` in the test system, and equil and prod are being rerun on the new chain. The first production run, on the old chain, was stopped.

@@ -4,7 +4,7 @@
 #
 # Two rounds of constant-volume heating (NVT) with the Langevin thermostat (README "Heating"):
 #   rheat  restrained (HEAT_RESTRAINT_MASK, 5 kcal/mol), 0 K -> TEMP, starts from min5
-#   heat   unrestrained, at TEMP, starts from rheat
+#   heat   unrestrained, at TEMP, continues rheat (irest=1, ntx=5: coordinates and velocities)
 # Lengths and output frequency come from HEAT_PS / HEAT_WRITE_PS (config/defaults.conf).
 #
 # Generates only; run_heat.sh is executed separately.
@@ -69,7 +69,8 @@ cat > "$out/heat.mdin" << EOF
 #Run ${HEAT_PS}ps of unrestrained heating
  &cntrl
   imin=0,  ! flag to run md or minimization (p.340)
-  ntx=1, ! option to read initial coordinates (p.341)
+  irest=1, ! restart: continue from the rheat velocities (p.341)
+  ntx=5, ! option to read initial coordinates and velocities (p.341)
   ntpr=$nwrite, ! write to mdout and mdinfo files (p.342)
   ntwr=$nwrite, ! write to restrt file, alt. to nsltlim (p.342)
   ntwx=$nwrite, ! write to mdcrd file for trajectory (p.342)
@@ -82,7 +83,7 @@ cat > "$out/heat.mdin" << EOF
   dt=$DT, ! timestep in picoseconds (p.344)
   cut=10.0, ! nonbonded cutoff in Å (p.360)
   iwrap=1, ! re-center atoms (p. 369 amber 22)
-  tempi=$TEMP, ! initial temperature
+  tempi=$TEMP, ! initial temperature (ignored with irest=1: velocities come from rheat)
   temp0=$TEMP, ! reference temperature at which the system is kept (p.346)
   ntt=3, ! temperature regulation method in thermostat scheme (Langevin) (p.345)
   gamma_ln=5.0, ! collision frequency (pg. 347)
