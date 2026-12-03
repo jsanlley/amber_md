@@ -21,8 +21,13 @@
 #               'mkdir -p dat' + 'cpptraj -i process_<stage>.cpptraj': min (EPtot/GMAX/RMS per
 #               round), heat (TEMP, energies, aligned trajectory, <system>_heated.pdb from cpptraj
 #               instead of legacy ambpdb), equil (TEMP/PRESS/Density/energies, heavy-atom RMSD;
-#               no ambpdb), prod (legacy aligned trajectory lines unchanged, plus thermo, RMSD and
-#               'run')
+#               no ambpdb), prod (thermo, RMSD and 'run' added to the legacy aligned trajectory)
+#   processed   equil and prod write their trajectory products to model/processed (2026-12-03):
+#               every EQUIL_PROCESS_STRIDE/PROD_PROCESS_STRIDE-th frame, fitted to the first
+#               frame ('rms fit ... first'), solvated trajectory via 'outtraj', then 'strip
+#               STRIP_MASK nobox parmout' + dry trajectory; prod adds RMSF, a dry average and dry
+#               first/last/multi-frame pdbs, with the replica as the cpptraj variable $REP set by
+#               the run scripts ('set REP = N' | cpptraj). Legacy file names and folders differ.
 #   equil/prod  requil, equil and prod.mdin use 'irest=1' (legacy irest=0: same velocities, but a
 #               new clock and a step-0 report; M6.2)
 #   heat        heat.mdin continues rheat: 'irest=1, ntx=5' (legacy ntx=1 drew new velocities at

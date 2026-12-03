@@ -355,3 +355,33 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - `analyze_md.py` now writes `<stage>/plots/<name>.png`, creating `plots/`. This applies to min, heat, equil and prod/N, since the same script serves every stage.
   - Updated: the run-script comments (`make_min/heat/equil/prod.sh`), `lib/process.sh`, the `run_golden.sh` header and the README (text and output layout).
 - Checked without running MD: re-plotting the existing `system/` data gave plots in `plots/` matching the `.dat` count in each stage (min 5, heat 4, equil 9, prod/1 5). Golden exit codes are unchanged.
+- Committed the plots directory change (f5e949a).
+
+### 2026-12-03: trajectory processing into processed/ (from the old cpptraj scripts)
+- Javier reviewed `legacy/prod/old_cpptraj_scripts` and chose what to fold into `process_equil`/`process_prod`:
+  - dry trajectory + prmtop (`combine_prod.sh`), RMSF (`calc_rmsf_all.cpptraj`), and first/average/multi-frame dry pdbs (`cpptraj_process_replicas.sh`, `cpptraj_get_average_dimer.in`, `get_dry_pdb_from_prod.cpptraj`) for prod;
+  - a dry trajectory + dry equilibrated pdb (`cpptraj_pdb_from_equil.sh`) for equil.
+  - Every trajectory is autoimaged and fitted to its first frame.
+  - Not included: ligand stripping (WISP input) and clustering.
+- Layout (Javier):
+  - In `model/processed/`: `pdb/`, `trajectories/` (solvated and dry), `dat/rmsd/`, `dat/rmsf/`, plus `plots/rmsd/`, `plots/rmsf/` and `<sys>_dry.prmtop` (one shared dry topology).
+  - Thermo series stay in each stage's `dat/`.
+  - Heat and min are unchanged.
+  - The solvated `equilibrated.pdb` moved to `processed/pdb/`.
+- New keys:
+  - `EQUIL_PROCESS_STRIDE=2` (Javier: equil every 2nd frame, prod every 10th; frame resolution matters).
+  - `PDB_FRAME_STRIDE=100` and `STRIP_MASK=':WAT,Na+,Cl-'` (`config/defaults.conf`).
+  - Derived in `lib/common.sh`: `RMSF_MASK` (protein `@C,CA,N`), `PROCESSED=../../processed`, `DRY_PRMTOP`.
+- Replicas are named `<sys>_rep<N>_...`. N is the `prod/N` folder name. `run_prod.sh`/`run_prod.slurm` pass it as `set REP = N` in front of `process_prod.cpptraj`, so copied replicas need no edits. Checked: cpptraj substitutes `$REP` inside file names (`$REP_prod` → `1_prod`).
+- `lib/process.sh` adds:
+  - `cpptraj_process`: autoimage, RMSD, fit first, optional RMSF, `outtraj` solvated, strip + parmout, optional average, dry trajout;
+  - `cpptraj_dry_parm` and `cpptraj_dry_frames`: dry pdbs read with the `[dry]` topology. The trajout needs `parm [dry]` too; without it cpptraj silently writes nothing ("NO ACTIVE OUTPUT TRAJECTORIES").
+  - `processed_dirs`, and a `plot_line` that takes folders.
+- `analyze_md.py` plots `dat/**/*.dat` into the matching `plots/` subfolder, and gains a `Residue` x-axis and an RMSF label. The run scripts call it on `.` and `../../processed`.
+- Checked by running only the processing (no MD) on the existing `system/` outputs, after `make_md.sh --force`:
+  - exit 0, no errors;
+  - trajectories: equil solvated + dry (5 frames), rep1 prod solvated + dry (10 frames);
+  - dry prmtop: 4,749 atoms, no water or ions, NRM kept;
+  - pdbs: equilibrated (solvated + dry), prod first/last/average dry, multi-model every-100 (1 model: only 10 frames);
+  - data: RMSD equil + prod, RMSF for 306 residues, with plots.
+- Golden: the new `processed/` products are an accepted difference (`run_golden.sh` header). Exit codes are unchanged, and `check_configs.sh` passes. The README output layout is updated.

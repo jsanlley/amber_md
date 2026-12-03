@@ -2,21 +2,26 @@
 """
 Plot the cpptraj data files of the MD stages (README "Workflow": process_<stage>.cpptraj).
 
-Every stage's processing writes its data files to <stage>/dat (min, heat, equil, prod/N). This
-script reads each dat/*.dat and writes a plot with the same name to <stage>/plots (.png): one
-subplot per data column, stacked, against the first column (Nstep, Time or Frame).
+Every stage's processing writes its data files to <stage>/dat (min, heat, equil, prod/N), and
+equil/prod also to model/processed/dat/{rmsd,rmsf}. This script reads each dat/**/*.dat and
+writes a plot with the same name to the matching plots/ folder (.png): one subplot per data
+column, stacked, against the first column (Nstep, Time, Frame or Res).
 
-    min    dat/minN_energy.dat                  EPtot, GMAX, RMS per minimization round
-    heat   dat/<sys>_{rheat,heat}_temp.dat      TEMP
-           dat/<sys>_{rheat,heat}_energy.dat    Etot, EPtot, EKtot
-    equil  dat/<sys>_{requil,equil}_{temp,press,dens,energy}.dat, dat/<sys>_rmsd_equil.dat
-    prod   dat/<sys>_prodN_{temp,press,dens,energy}.dat, dat/<sys>_rmsd_prod.dat
+    min        dat/minN_energy.dat                  EPtot, GMAX, RMS per minimization round
+    heat       dat/<sys>_{rheat,heat}_temp.dat      TEMP
+               dat/<sys>_{rheat,heat}_energy.dat    Etot, EPtot, EKtot
+    equil      dat/<sys>_{requil,equil}_{temp,press,dens,energy}.dat
+    prod       dat/<sys>_prodN_{temp,press,dens,energy}.dat
+    processed  dat/rmsd/<sys>_equil_rmsd.dat, dat/rmsd/<sys>_rep<N>_prod_rmsd.dat (heavy-atom RMSD)
+               dat/rmsf/<sys>_rep<N>_prod_rmsf.dat (backbone RMSF by residue)
+               -> plots/rmsd/, plots/rmsf/
 
 Each run script calls it at the end, after the processing (run_min.sh, run_heat.sh,
-run_equil.sh, run_prod.sh). Needs numpy and matplotlib only (e.g. the python of amber/22).
+run_equil.sh and run_prod.sh, these two also on ../../processed). Needs numpy and matplotlib
+only (e.g. the python of amber/22).
 
-Usage: analyze_md.py [stage_dir ...]
-    stage_dir   folder(s) holding dat/ (default: the current directory)
+Usage: analyze_md.py [dir ...]
+    dir   folder(s) holding dat/ (a stage folder or model/processed; default: the current directory)
 """
 
 import argparse
@@ -41,6 +46,7 @@ units = {
     'Density': 'Density (g/cc)',
     'VOLUME': 'Volume (Å³)',
     'rmsd_heavy': 'Heavy-atom RMSD (Å)',
+    'rmsf': 'Backbone RMSF (Å)',
 }
 
 # x-axis labels by the first column of the data file
@@ -48,6 +54,7 @@ x_labels = {
     '#Nstep': 'Step',
     '#Time': 'Time (ps)',
     '#Frame': 'Frame',
+    '#Res': 'Residue',
 }
 
 
@@ -110,19 +117,23 @@ def plot_dat(path, plot_dir):
 def main():
     parser = argparse.ArgumentParser(description='Plot the dat/*.dat files of MD stages.')
     parser.add_argument('stage_dirs', nargs='*', default=['.'],
-                        help='folder(s) holding dat/ (default: current directory)')
+                        help='folder(s) holding dat/: a stage folder or model/processed '
+                             '(default: current directory)')
     args = parser.parse_args()
 
     status = 0
     for stage_dir in args.stage_dirs:
-        dat_files = sorted(glob.glob(os.path.join(stage_dir, 'dat', '*.dat')))
+        dat_dir = os.path.join(stage_dir, 'dat')
+        dat_files = sorted(glob.glob(os.path.join(dat_dir, '**', '*.dat'), recursive=True))
         if not dat_files:
             print(f'no dat/*.dat files in {stage_dir}', file=sys.stderr)
             status = 1
             continue
-        plot_dir = os.path.join(stage_dir, 'plots')  # plots kept apart from the data files
-        os.makedirs(plot_dir, exist_ok=True)
         for path in dat_files:
+            # plots kept apart from the data files, in the same subfolder (dat/rmsd -> plots/rmsd)
+            sub = os.path.relpath(os.path.dirname(path), dat_dir)
+            plot_dir = os.path.normpath(os.path.join(stage_dir, 'plots', sub))
+            os.makedirs(plot_dir, exist_ok=True)
             out = plot_dat(path, plot_dir)
             if out:
                 print(f'plot written: {out}')

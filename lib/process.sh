@@ -15,8 +15,21 @@
 #                                          first frame), fit on FIT_MASK, write the aligned
 #                                          trajectory
 #   cpptraj_lastframe <in.nc> <out.pdb>    last frame of a trajectory as a pdb (picked by cpptraj)
-#   plot_line                              analyze_md.py call that plots dat/*.dat -> plots/*.png
-#                                          (local run scripts, after the processing; PLOT_PYTHON)
+#   cpptraj_process <solv.nc> <dry.nc> <rmsd> <rmsf|-> <average.pdb|-> <trajin line>...
+#                                          equil/prod: autoimage, heavy-atom RMSD and fit on
+#                                          FIT_MASK, both vs the first frame; optional backbone
+#                                          RMSF by residue (RMSF_MASK); the solvated aligned
+#                                          trajectory; then STRIP_MASK removed (DRY_PRMTOP
+#                                          written), optional dry average structure, and the dry
+#                                          aligned trajectory
+#   cpptraj_dry_parm                       load DRY_PRMTOP as [dry] (once, after cpptraj_process)
+#   cpptraj_dry_frames <dry.nc> <out.pdb> <frames> [pdb options]
+#                                          frames of the dry trajectory as a pdb, read with the
+#                                          [dry] topology ('lastframe', '1 1', '1 last N', ...)
+#   processed_dirs                         'mkdir -p' line for the model/processed folders
+#   plot_line [dir...]                     analyze_md.py call that plots <dir>/dat/**.dat ->
+#                                          <dir>/plots/** (local run scripts, after the
+#                                          processing; PLOT_PYTHON; default dir '.')
 
 cpptraj_readdata() {
     echo "readdata ${SYSTEM_NAME}_$1.mdout name $1"
@@ -47,7 +60,46 @@ cpptraj_align() {
 }
 
 plot_line() {
-    echo "$PLOT_PYTHON $AMBER_MD_ROOT/analyze_md.py"
+    local line="$PLOT_PYTHON $AMBER_MD_ROOT/analyze_md.py"
+    [[ $# -gt 0 ]] && line+=" $*"
+    echo "$line"
+}
+
+cpptraj_process() {
+    local solv=$1 dry=$2 rmsd=$3 rmsf=$4 average=$5
+    shift 5
+    echo "parm $TOPOLOGY.prmtop"
+    printf '%s\n' "$@"
+    echo
+    echo "autoimage"
+    echo "rms rmsd_heavy $RMSD_MASK first out $rmsd"
+    echo "rms fit $FIT_MASK first"
+    [[ $rmsf != - ]] && echo "atomicfluct rmsf $RMSF_MASK byres out $rmsf"
+    echo "outtraj $solv"
+    echo "strip $STRIP_MASK nobox parmout $DRY_PRMTOP"
+    [[ $average != - ]] && echo "average $average pdb"
+    echo
+    echo "trajout $dry"
+    echo "run"
+}
+
+cpptraj_dry_parm() {
+    echo "parm $DRY_PRMTOP [dry]"
+}
+
+cpptraj_dry_frames() {
+    local dry=$1 out=$2 frames=$3
+    shift 3
+    echo "clear actions"
+    echo "clear trajin"
+    echo "clear trajout"
+    echo "trajin $dry $frames parm [dry]"
+    echo "trajout $out pdb${*:+ $*} parm [dry]"
+    echo "run"
+}
+
+processed_dirs() {
+    echo "mkdir -p $PROCESSED/pdb $PROCESSED/trajectories $PROCESSED/dat/rmsd $PROCESSED/dat/rmsf"
 }
 
 cpptraj_lastframe() {

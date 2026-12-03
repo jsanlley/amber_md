@@ -77,14 +77,19 @@ model/ # the structure you are working on (also found within the data directory)
 │   ├── run_prep.sh        # runs the stages of preparation at once; each can also be run from its directory
 │   ├── min/               # min1-5, <system>_minimized.pdb, dat/, plots/
 │   ├── heat/              # rheat + heat, <system>_heated.pdb, aligned trajectory, dat/, plots/
-│   └── equil/             # requil + equil, <system>_equilibrated.pdb, aligned trajectory, dat/, plots/
+│   └── equil/             # requil + equil, dat/, plots/ (trajectory products in processed/)
 ├── prod/ # MD replicas
-│   └── 1/                 # run_prod.sh (local), run_prod.slurm (HPC), aligned trajectory, dat/, plots/
+│   └── 1/                 # run_prod.sh (local), run_prod.slurm (HPC), dat/, plots/ (trajectory products in processed/)
 │                          # more replicas: cp -r 1 2
-├── processed/ # processed replica/trajectory files (key MD files are copied/linked here too)
-│   ├── <system>.prmtop    # solvated and/or dry topology
-│   ├── <trajectory>.nc    # solvated/dry, resolution (1 ns/frame, etc.), and frame variants
-│   ├── <structure>.pdb    # first, last, and average structures
+├── processed/ # processed trajectories of equil and of every replica (written by process_equil/process_prod)
+│   ├── <system>_dry.prmtop          # topology of the dry files (water and ions removed, ligand kept)
+│   ├── trajectories/      # <system>_equil_aligned{,_dry}.nc, <system>_rep<N>_prod_aligned{,_dry}.nc
+│   │                      # autoimaged and fitted to the first frame; every EQUIL_PROCESS_STRIDE-th (2) /
+│   │                      # PROD_PROCESS_STRIDE-th (10) frame
+│   ├── pdb/               # <system>_equilibrated{,_dry}.pdb; <system>_rep<N>_prod_{first,last,average}_dry.pdb,
+│   │                      # <system>_rep<N>_prod_every100_dry.pdb (multi-model, PDB_FRAME_STRIDE)
+│   ├── dat/               # rmsd/ (heavy-atom RMSD, equil and prod), rmsf/ (backbone RMSF by residue, prod)
+│   ├── plots/             # rmsd/, rmsf/
 │   └── clustered/         # MDANCE output: clustering of the trajectories into the conformations that best represent the ensemble
 │       ├── kmeans/        # conventional
 │       └── mdance-nani/

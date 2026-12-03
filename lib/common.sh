@@ -87,10 +87,13 @@ load_config() {
 #   EQUIL_RESTRAINT_MASK  :1-(NRES+LIGAND_NRES)      (requil)
 #   FIT_MASK              PROTEIN_MASK@CA            (cpptraj alignment)
 #   RMSD_MASK             PROTEIN_MASK&!@H=          (cpptraj heavy-atom RMSD, equil and prod)
+#   RMSF_MASK             PROTEIN_MASK@C,CA,N        (cpptraj backbone RMSF by residue, prod)
 #   PDB                   <SYSTEM_NAME>.pdb          (structure loaded by tleap)
 #   TOPOLOGY              ../../parm/tleap/<SYSTEM_NAME>_solvated
 #                         solvated prmtop/inpcrd without extension, relative to a stage folder
 #                         (prep/min, prep/heat, prep/equil, prod/<rep>): stages read it in place
+#   PROCESSED             ../../processed            (model/processed, relative to a stage folder)
+#   DRY_PRMTOP            PROCESSED/<SYSTEM_NAME>_dry.prmtop   (written by process_equil/prod)
 # Ligand parameter files loaded by tleap (names as written by the protein_ligand parm scripts,
 # legacy/old_md_scripts/0-parm/old_protein*/1-make_parm.sh):
 #   noncovalent  LIGAND_PDB=<LIG>.pdb (antechamber input),
@@ -122,8 +125,11 @@ derive_defaults() {
     : "${EQUIL_RESTRAINT_MASK:=:1-$((NRES + LIGAND_NRES))}"
     : "${FIT_MASK:=$PROTEIN_MASK@CA}"
     : "${RMSD_MASK:=$PROTEIN_MASK&!@H=}"
+    : "${RMSF_MASK:=$PROTEIN_MASK@C,CA,N}"
     : "${PDB:=${SYSTEM_NAME}.pdb}"
     : "${TOPOLOGY:=../../parm/tleap/${SYSTEM_NAME}_solvated}"
+    : "${PROCESSED:=../../processed}"
+    : "${DRY_PRMTOP:=$PROCESSED/${SYSTEM_NAME}_dry.prmtop}"
 
     case "$LIGAND_MODE" in
         noncovalent)

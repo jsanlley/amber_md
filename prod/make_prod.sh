@@ -11,10 +11,22 @@
 #   prod.mdin        production input, shared by all segments
 #   run_prod.sh      local run
 #   run_prod.slurm   SLURM run (Delta; header from the SCHED_* config values)
+#   process_prod.cpptraj   run at the end of both run scripts:
+#       dat/<system>_prodN_{temp,press,dens,energy}.dat   thermo series per segment (replica folder)
+#       and in model/processed (PROCESSED), from every PROD_PROCESS_STRIDE-th frame of the active
+#       segments, autoimaged and fitted on FIT_MASK to the first frame, per replica (rep<N>):
+#       dat/rmsd/<system>_rep<N>_prod_rmsd.dat        heavy-atom RMSD vs the first frame
+#       dat/rmsf/<system>_rep<N>_prod_rmsf.dat        backbone RMSF by residue (RMSF_MASK)
+#       trajectories/<system>_rep<N>_prod_aligned{,_dry}.nc   solvated and dry (STRIP_MASK removed)
+#       <system>_dry.prmtop                           topology of the dry files
+#       pdb/<system>_rep<N>_prod_{first,last,average}_dry.pdb, and
+#       pdb/<system>_rep<N>_prod_every<PDB_FRAME_STRIDE>_dry.pdb   (multi-model)
 #
 # Replicas: only prod/1 is written. Copy it for more replicas, e.g. from prod/:
 #   cp -r 1 2
 #   cp -r 1 3
+# The replica number N is the folder name, read when the run script runs and passed to cpptraj
+# as the variable REP ('set REP = N' in front of process_prod.cpptraj), so copies need no edits.
 #
 # Generates only; the run scripts are executed (or submitted) separately.
 #
@@ -94,8 +106,11 @@ prod_lines() {
 
 # cpptraj script, over the active segments: temperature, pressure, density and energies of each
 # segment; autoimaged trajectory (every PROD_PROCESS_STRIDE-th frame) aligned on FIT_MASK, with
-# the heavy-atom RMSD. When more segments are enabled, regenerate with PROD_ACTIVE_SEGMENTS raised.
+# the heavy-atom RMSD, RMSF, solvated and dry trajectories and dry pdbs. When more segments are
+# enabled, regenerate with PROD_ACTIVE_SEGMENTS raised. '$REP' is a cpptraj variable (replica).
 s=$SYSTEM_NAME
+p=$PROCESSED
+r="${s}_rep\$REP"
 {
     echo "# 1. temperature, pressure, density and energies over the production segments"
     trajins=()
@@ -108,16 +123,28 @@ s=$SYSTEM_NAME
         trajins+=("trajin ${s}_prod$i.nc 1 last $PROD_PROCESS_STRIDE")
     done
     echo
-    echo "# 2. autoimage and align the production trajectory (heavy-atom RMSD vs the first frame)"
-    cpptraj_align "${s}_prod_aligned.nc" "dat/${s}_rmsd_prod.dat" "${trajins[@]}"
+    echo "# 2. autoimage and align the production trajectory to its first frame (heavy-atom RMSD,"
+    echo "#    backbone RMSF), solvated and dry, with the dry average structure"
+    cpptraj_process "$p/trajectories/${r}_prod_aligned.nc" "$p/trajectories/${r}_prod_aligned_dry.nc" \
+        "$p/dat/rmsd/${r}_prod_rmsd.dat" "$p/dat/rmsf/${r}_prod_rmsf.dat" \
+        "$p/pdb/${r}_prod_average_dry.pdb" "${trajins[@]}"
+    echo
+    echo "# 3. dry pdbs: first and last frame, and every ${PDB_FRAME_STRIDE}th frame (multi-model)"
+    cpptraj_dry_parm
+    cpptraj_dry_frames "$p/trajectories/${r}_prod_aligned_dry.nc" "$p/pdb/${r}_prod_first_dry.pdb" "1 1"
+    cpptraj_dry_frames "$p/trajectories/${r}_prod_aligned_dry.nc" "$p/pdb/${r}_prod_last_dry.pdb" lastframe
+    cpptraj_dry_frames "$p/trajectories/${r}_prod_aligned_dry.nc" \
+        "$p/pdb/${r}_prod_every${PDB_FRAME_STRIDE}_dry.pdb" "1 last $PDB_FRAME_STRIDE" model
 } > "$out/process_prod.cpptraj"
 
 # process_lines: run the processing at the end of a run script
 process_lines() {
     echo
-    echo "# Run analysis script to process the production trajectory"
+    echo "# Run analysis script to process the production trajectory (replica number = folder name)"
     echo "mkdir -p dat"
-    echo "cpptraj -i process_prod.cpptraj"
+    processed_dirs
+    echo "rep=\$(basename \"\$PWD\")"
+    echo "{ echo \"set REP = \$rep\"; cat process_prod.cpptraj; } | cpptraj"
 }
 
 # Local run script
@@ -130,8 +157,8 @@ process_lines() {
     prod_lines
     process_lines
     echo
-    echo "# Plot the data files (dat/*.dat -> plots/*.png)"
-    plot_line
+    echo "# Plot the data files (dat/*.dat -> plots/*.png, here and in processed)"
+    plot_line . "$PROCESSED"
 } > "$out/run_prod.sh"
 chmod +x "$out/run_prod.sh"
 
