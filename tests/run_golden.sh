@@ -23,6 +23,8 @@
 #               instead of legacy ambpdb), equil (TEMP/PRESS/Density/energies, heavy-atom RMSD;
 #               no ambpdb), prod (legacy aligned trajectory lines unchanged, plus thermo, RMSD and
 #               'run')
+#   equil/prod  requil, equil and prod.mdin use 'irest=1' (legacy irest=0: same velocities, but a
+#               new clock and a step-0 report; M6.2)
 #   heat        heat.mdin continues rheat: 'irest=1, ntx=5' (legacy ntx=1 drew new velocities at
 #               tempi; M5.3, Javier)
 #   plots       local run_min/heat/equil/prod.sh end with '$PLOT_PYTHON <repo>/analyze_md.py'

@@ -3,8 +3,8 @@
 # Write the AMBER production input and run scripts for the first replica (prod/1).
 #
 # Production is NPT (Langevin + Berendsen barostat), run in PROD_SEGMENTS segments of PROD_NS
-# each; segment 1 starts from the end of equilibration (read in place from prep/equil), segment i
-# from segment i-1. The topology is read from parm/tleap (TOPOLOGY). Only the
+# each; segment 1 continues the end of equilibration (read in place from prep/equil), segment i
+# continues segment i-1 (irest=1, ntx=5: coordinates, velocities and clock). The topology is read from parm/tleap (TOPOLOGY). Only the
 # first PROD_ACTIVE_SEGMENTS segments are enabled; the rest are written commented out, to be
 # enabled when the simulation is extended (README "Production").
 #
@@ -60,7 +60,7 @@ cat > "$out/prod.mdin" << EOF
  &cntrl
   imin=0, ! flag to run md or minimization (p.340)
   ntx=5,   ! option to read initial coordinates (p.341),
-  irest=0,! flag to restart a simulation anew or from a previous run (p.341)
+  irest=1,! flag to restart a simulation anew or from a previous run (p.341): continue the previous run's velocities and clock
   ntt=3, ! temperature regulation method in thermostat scheme (Langevin) (p.345)
   temp0=$TEMP,! reference temperature at which the system is kept (p.346)
   gamma_ln=5.0, ! collision frequency (pg. 347)

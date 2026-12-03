@@ -4,8 +4,9 @@
 #
 # Two rounds of constant-pressure equilibration (NPT, Langevin + Berendsen barostat, 1 atm;
 # README "Equilibration"):
-#   requil  restrained (EQUIL_RESTRAINT_MASK, 5 kcal/mol), starts from heat (read from prep/heat)
-#   equil   unrestrained, starts from requil
+#   requil  restrained (EQUIL_RESTRAINT_MASK, 5 kcal/mol), continues heat (read from prep/heat)
+#   equil   unrestrained, continues requil
+#   (irest=1, ntx=5: coordinates, velocities and clock from the previous run)
 # Lengths and output frequencies come from EQUIL_PS / REQUIL_WRITE_PS / EQUIL_WRITE_PS.
 #
 # process_equil.cpptraj (run at the end of run_equil.sh) produces, for every system:
@@ -49,7 +50,7 @@ cat > "$out/requil.mdin" << EOF
  &cntrl
   imin=0, ! flag to run md or minimization (p.340)
   ntx=5,   ! option to read initial coordinates (p.341),
-  irest=0,! flag to restart a simulation anew or from a previous run (p.341)
+  irest=1,! flag to restart a simulation anew or from a previous run (p.341): continue the previous run's velocities and clock
   ntt=3, ! temperature regulation method in thermostat scheme (Langevin) (p.345)
   temp0=$TEMP,! reference temperature at which the system is kept (p.346)
   gamma_ln=5.0, ! collision frequency (pg. 347)
@@ -78,7 +79,7 @@ cat > "$out/equil.mdin" << EOF
  &cntrl
   imin=0, ! flag to run md or minimization (p.340)
   ntx=5,   ! option to read initial coordinates (p.341),
-  irest=0,! flag to restart a simulation anew or from a previous run (p.341)
+  irest=1,! flag to restart a simulation anew or from a previous run (p.341): continue the previous run's velocities and clock
   ntt=3, ! temperature regulation method in thermostat scheme (Langevin) (p.345)
   temp0=$TEMP,! reference temperature at which the system is kept (p.346)
   gamma_ln=5.0, ! collision frequency (pg. 347)

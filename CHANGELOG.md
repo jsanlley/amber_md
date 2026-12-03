@@ -312,3 +312,10 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - It is written into every local run script: run_parm, run_min, run_heat, run_equil, run_prod. `run_prod.slurm` is unchanged, since Delta assigns the GPU.
   - Checked with no MD run: a scratch `make_md.sh` generation has the line in all 5 local scripts and not in the slurm script. A CUDA driver query with `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1` sees one device, the RTX 6000 Ada.
   - Golden: the extra line is an accepted difference (`run_golden.sh` header). Exit codes are unchanged (parm_ncov 0, the others 1 with only documented differences), and `check_configs.sh` passes.
+- Committed M6.1 (d626761). Javier: the barostat stays Berendsen (no Monte Carlo), and HMR is not wanted; ask before implementing any technical suggestion.
+- **M6.2 `irest=1` for equil and prod:** `requil.mdin`, `equil.mdin` (`prep/make_equil.sh`) and `prod.mdin` (`prod/make_prod.sh`, shared by every segment) now use `irest=1` with `ntx=5`. They continue the previous run's velocities and clock, as heat already does.
+  - Before, `irest=0` read the same velocities but restarted the clock at 0 and printed a step-0 report.
+  - Javier's comment lines are kept, with the reason appended; the header comments are updated.
+  - Checked with no MD run (scratch `make_md.sh --force`): requil, equil and prod have `irest=1, ntx=5`. Every `-c` file is an MD restart with velocities: heat.rst → requil, requil.rst → equil, equil.rst → prod1, prodN-1.rst → prodN. min and rheat are unchanged.
+  - The existing `system/` outputs were made with `irest=0` and were not rerun. The run behaviour (no step-0 frame, continuous time) will be checked on the next test case.
+  - Golden: `irest=1` in equil/prod is an accepted difference (`run_golden.sh` header). Exit codes are unchanged, and `check_configs.sh` passes.
