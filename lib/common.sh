@@ -11,6 +11,9 @@
 #   steps_from_ps <ps>                  number of MD steps for a duration, using DT
 #   pmemd_line <mdin> <tag> <prev> [traj]
 #                                       one pmemd.cuda command of a run script
+#   source_guard                        lines after the shebang of a local run script: when it is
+#                                       sourced ('. run_prep.sh'), it runs itself as its own bash
+#                                       process, so the terminal stays open
 
 AMBER_MD_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
@@ -196,4 +199,19 @@ pmemd_line() {
     local line="pmemd.cuda -O -i $mdin -o ${s}_${tag}.mdout -p $TOPOLOGY.prmtop -c $start -r ${s}_${tag}.rst -ref $start -inf ${s}_${tag}.info"
     [[ $traj -eq 1 ]] && line+=" -x ${s}_${tag}.nc"
     echo "$line"
+}
+
+# source_guard: written right after '#!/bin/bash' in every local run script. Sourcing a script
+# ('. run_prep.sh') runs it in the terminal's own shell, where its 'set -e', 'exit', 'cd' and
+# error log would act on that shell and close the terminal; sourced, the script instead runs
+# itself as a child bash process and returns its exit status.
+source_guard() {
+    cat << 'GUARD'
+# Sourced ('. run_x.sh')? Run this file as its own bash process instead, so 'set -e', 'exit',
+# 'cd' and any redirections act on that process, never on the terminal's shell
+if (return 0 2>/dev/null); then
+    bash "${BASH_SOURCE[0]}" "$@"
+    return $?
+fi
+GUARD
 }

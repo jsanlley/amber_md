@@ -164,6 +164,8 @@ process_lines() {
 {
     echo "#!/bin/bash"
     echo
+    source_guard
+    echo
     echo "set -euo pipefail"
     echo "$LOCAL_ENV_SETUP"
     echo

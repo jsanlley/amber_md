@@ -48,9 +48,12 @@ if [[ -e $run_prep && ${#force_flag[@]} -eq 0 ]]; then
     echo "file already exists... ($run_prep)"
     exit 0
 fi
-cat > "$run_prep" << 'EOF'
-#!/bin/bash
-
+{
+    echo '#!/bin/bash'
+    echo
+    source_guard
+    echo
+    cat << 'EOF'
 # Run the preparation stages in order: minimization, heating, equilibration. Each stage runs in
 # its own folder and ends with its processing (process_<stage>.cpptraj -> <stage>/dat); check
 # those outputs before production. A stage can also be run on its own: cd min && ./run_min.sh
@@ -68,5 +71,6 @@ echo 'Running equilibration...'
 (cd equil && ./run_equil.sh)
 echo 'Done!'
 EOF
+} > "$run_prep"
 chmod +x "$run_prep"
 echo "preparation run script written to $run_prep"

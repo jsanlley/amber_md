@@ -436,3 +436,14 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - `check_tleap` prints tleap's error lines (`Error`/`FATAL` with context) and its `Errors = ` summary line, not only "see <file>".
 - Existing model folders keep their old `run_parm.sh` until regenerated (`make_md.sh --force ...` or `parm/make_parm_<mode>.sh --force`).
 - Not changed yet: the other run scripts (`run_prep.sh`, `run_min.sh`, ..., `run_prod.sh`) still exit silently; same pattern could move into a shared helper (to discuss).
+
+### 2026-12-03: model folder defaults to `md/`
+- Javier: the files `make_md.sh` creates go under a folder named `md`, not one named after the model (pdb) file. `make_filetree.sh` and `make_md.sh` default `model_dir` to `md` (was `pdb`, before that the pdb name); an explicit `model_dir` still names it. Header and usage comments updated, and the `parm_dir` comments of `parm/make_parm_{apo,ncov,cov}.sh` say the model directory is `md/` by default (no code change there: they write relative to the model directory).
+- README: the Setup note and the output layout root (`md/`) updated.
+
+### 2026-12-03: run scripts no longer close the terminal
+- Javier: the terminal closed when a run script finished. Cause: the scripts were sourced (`. run_parm.sh`, `. run_prep.sh` in the shell history), so their `set -euo pipefail`, `exit`, `cd`, `ERR` trap and `exec 2> >(tee ...)` acted on the terminal's own shell: a failure closed it at once, and after a run the shell kept `set -e`/`-u`, so the next failing command closed it. Sourced, `$0` is also `bash`, so run_parm.sh's `cd "$(dirname "$0")"` did not reach `parm/`.
+- Fix (Javier: the terminal must stay open however the scripts are started): `source_guard` in `lib/common.sh` writes, right after the shebang of every local run script (run_parm, run_prep, run_min/heat/equil, run_prod), an `if (return 0 2>/dev/null)` block that, when sourced, runs the file as `bash "${BASH_SOURCE[0]}" "$@"` and returns its exit status. Run with `./` or `bash`, nothing changes. Not in `run_prod.slurm` (sbatch) or `run_antechamber.sh` (called with bash by run_parm).
+- Checked, with stub tleap/pmemd.cuda/cpptraj/ambpdb (nothing simulated), on a scratch generation of the apo test system: sourcing each run script leaves the calling shell alive, in its own directory, with errexit/nounset off and stderr not redirected; run_parm.sh writes `parm/error.log`; a copy without the guard kills the calling shell. Golden exit codes unchanged (guard lines documented as accepted in `run_golden.sh`); `check_configs.sh` passes.
+- README notes: how to start the scripts, and tmux / nohup for long stages (no script change).
+- Existing model folders (e.g. `projects/test_md_project/md`) keep the old run scripts until regenerated with `make_md.sh --force`.

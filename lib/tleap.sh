@@ -82,6 +82,8 @@ run_parm_header() {
     cat << RUN
 #!/bin/bash
 
+$(source_guard)
+
 # -E: the ERR trap below also fires inside functions and command substitutions
 set -Eeuo pipefail
 $LOCAL_ENV_SETUP

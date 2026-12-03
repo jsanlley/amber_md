@@ -14,7 +14,9 @@
 #   all stages  the new run scripts read files in place by relative path (golden_diff.sh drops
 #               the folders), so the protein_ligand 'cp' to the next stage lines are gone; no
 #               progress echo lines; local run scripts export CUDA_DEVICE_ORDER=PCI_BUS_ID after
-#               the module load (LOCAL_ENV_SETUP, M6.1: GPU indices as in nvidia-smi)
+#               the module load (LOCAL_ENV_SETUP, M6.1: GPU indices as in nvidia-smi); local run
+#               scripts start with the source_guard lines (lib/common.sh: a sourced script runs
+#               itself as a child bash, so the terminal stays open; not in run_prod.slurm)
 #   min       run_min.sh ends with the ambpdb <system>_minimized.pdb snapshot (protein_ligand
 #               legacy; the stage and monolithic references had none)
 #   processing  every stage writes process_<stage>.cpptraj (M5.2) and its run script ends with
