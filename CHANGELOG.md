@@ -261,3 +261,12 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - requil, equil and prod already read velocities (`ntx=5, irest=0`). Whether they should use `irest=1` is still on the M6 list.
   - The heat golden now differs by `irest=1/ntx=5`, an accepted difference documented in `run_golden.sh`.
   - `prep/heat_ntx5` replaced `prep/heat` in the test system, and equil and prod are being rerun on the new chain. The first production run, on the old chain, was stopped.
+- Committed the heat change (f7d19c8).
+- **New `analyze_md.py`** (Javier: plots only, in the matplotlib style of the mpro-analysis utils):
+  - For each stage folder given (default `.`), it plots every `dat/*.dat` to `dat/<same name>.png`.
+  - One stacked subplot per column against the first column (Nstep → Step, Time (ps), Frame), with units by cpptraj set name.
+  - Needs numpy + matplotlib only. It works with the amber/22 miniconda python (matplotlib 3.5.2) and with mdaenv.
+- The local `run_min/heat/equil/prod.sh` end with `$PLOT_PYTHON <repo>/analyze_md.py` after the processing (`plot_line` in `lib/process.sh`). `run_prod.slurm` has no plot call, because the repo path is local.
+  - New key `PLOT_PYTHON='$AMBERHOME/miniconda/bin/python'` in `defaults.conf`.
+  - New accepted golden difference, documented in `run_golden.sh`. `check_configs.sh` passes.
+- Tested on the system/ min, heat and equil `dat/` files: 18 plots. The generated line also runs under `set -euo pipefail` after `module load amber/22`.

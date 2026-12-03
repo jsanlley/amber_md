@@ -1,0 +1,130 @@
+#!/usr/bin/env python
+"""
+Plot the cpptraj data files of the MD stages (README "Workflow": process_<stage>.cpptraj).
+
+Every stage's processing writes its data files to <stage>/dat (min, heat, equil, prod/N). This
+script reads each dat/*.dat and writes a plot next to it with the same name (.png): one subplot
+per data column, stacked, against the first column (Nstep, Time or Frame).
+
+    min    dat/minN_energy.dat                  EPtot, GMAX, RMS per minimization round
+    heat   dat/<sys>_{rheat,heat}_temp.dat      TEMP
+           dat/<sys>_{rheat,heat}_energy.dat    Etot, EPtot, EKtot
+    equil  dat/<sys>_{requil,equil}_{temp,press,dens,energy}.dat, dat/<sys>_rmsd_equil.dat
+    prod   dat/<sys>_prodN_{temp,press,dens,energy}.dat, dat/<sys>_rmsd_prod.dat
+
+Each run script calls it at the end, after the processing (run_min.sh, run_heat.sh,
+run_equil.sh, run_prod.sh). Needs numpy and matplotlib only (e.g. the python of amber/22).
+
+Usage: analyze_md.py [stage_dir ...]
+    stage_dir   folder(s) holding dat/ (default: the current directory)
+"""
+
+import argparse
+import glob
+import os
+import sys
+
+import numpy as np
+import matplotlib
+matplotlib.use('Agg')  # no display: write the plots to files only
+import matplotlib.pyplot as plt
+
+# y-axis labels by the data set name cpptraj gives (<tag>_<set>, e.g. min1_EPtot, heat_TEMP)
+units = {
+    'EPtot': 'EPtot (kcal/mol)',
+    'Etot': 'Etot (kcal/mol)',
+    'EKtot': 'EKtot (kcal/mol)',
+    'GMAX': 'GMAX (kcal/mol/Å)',
+    'RMS': 'RMS gradient (kcal/mol/Å)',
+    'TEMP': 'Temperature (K)',
+    'PRESS': 'Pressure (bar)',
+    'Density': 'Density (g/cc)',
+    'VOLUME': 'Volume (Å³)',
+    'rmsd_heavy': 'Heavy-atom RMSD (Å)',
+}
+
+# x-axis labels by the first column of the data file
+x_labels = {
+    '#Nstep': 'Step',
+    '#Time': 'Time (ps)',
+    '#Frame': 'Frame',
+}
+
+
+def read_dat(path):
+    '''
+    Read a cpptraj data file: a '#' header line with the column names, then numeric columns.
+    Return the column names and the data as a 2D array (rows = records), or None if empty.
+    '''
+    with open(path) as f:
+        header = f.readline().split()
+    data = np.loadtxt(path, comments='#', ndmin=2)
+    if data.size == 0:
+        return header, None
+    return header, data
+
+
+def y_label(name):
+    '''
+    Axis label for a data set: the set name without its tag (min1_EPtot -> EPtot), with units.
+    '''
+    for key, label in units.items():
+        if name == key or name.endswith('_' + key):
+            return label
+    return name
+
+
+def plot_dat(path):
+    '''
+    Plot one data file: one subplot per data column against the first column.
+    The plot is written next to the data file (<name>.png). Return the plot path.
+    '''
+    header, data = read_dat(path)
+    if data is None:
+        print(f'skipped (no data): {path}')
+        return None
+
+    names = header[1:]
+    n = len(names)
+    fig, axes = plt.subplots(n, 1, figsize=(8, 2.5 * n + 0.5), sharex=True, squeeze=False)
+    axes = axes.flatten()
+
+    x = data[:, 0]
+    for idx, name in enumerate(names):
+        axes[idx].plot(x, data[:, idx + 1], color='black', linewidth=1)
+        axes[idx].set_ylabel(y_label(name))
+        axes[idx].grid(True, alpha=0.3)
+
+    # Only show the x-axis label on the bottom subplot
+    axes[-1].set_xlabel(x_labels.get(header[0], header[0].lstrip('#')))
+    axes[0].set_title(os.path.basename(path))
+
+    plt.tight_layout()
+    out = os.path.splitext(path)[0] + '.png'
+    plt.savefig(out, dpi=150)
+    plt.close(fig)
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Plot the dat/*.dat files of MD stages.')
+    parser.add_argument('stage_dirs', nargs='*', default=['.'],
+                        help='folder(s) holding dat/ (default: current directory)')
+    args = parser.parse_args()
+
+    status = 0
+    for stage_dir in args.stage_dirs:
+        dat_files = sorted(glob.glob(os.path.join(stage_dir, 'dat', '*.dat')))
+        if not dat_files:
+            print(f'no dat/*.dat files in {stage_dir}', file=sys.stderr)
+            status = 1
+            continue
+        for path in dat_files:
+            out = plot_dat(path)
+            if out:
+                print(f'plot written: {out}')
+    return status
+
+
+if __name__ == '__main__':
+    sys.exit(main())

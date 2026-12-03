@@ -133,6 +133,9 @@ EOF
     echo "# Run analysis script to check equilibration"
     echo "mkdir -p dat"
     echo "cpptraj -i process_equil.cpptraj"
+    echo
+    echo "# Plot the data files (dat/*.dat -> dat/*.png)"
+    plot_line
 } > "$out/run_equil.sh"
 chmod +x "$out/run_equil.sh"
 

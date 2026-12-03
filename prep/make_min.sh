@@ -115,6 +115,9 @@ stages+=(min5)
     echo "# Run analysis script to visualize extent of minimization"
     echo "mkdir -p dat"
     echo "cpptraj -i process_min.cpptraj"
+    echo
+    echo "# Plot the data files (dat/*.dat -> dat/*.png)"
+    plot_line
 } > "$out/run_min.sh"
 chmod +x "$out/run_min.sh"
 

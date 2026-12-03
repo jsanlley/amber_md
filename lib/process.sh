@@ -15,6 +15,8 @@
 #                                          first frame), fit on FIT_MASK, write the aligned
 #                                          trajectory
 #   cpptraj_lastframe <in.nc> <out.pdb>    last frame of a trajectory as a pdb (picked by cpptraj)
+#   plot_line                              analyze_md.py call that plots dat/*.dat -> dat/*.png
+#                                          (local run scripts, after the processing; PLOT_PYTHON)
 
 cpptraj_readdata() {
     echo "readdata ${SYSTEM_NAME}_$1.mdout name $1"
@@ -42,6 +44,10 @@ cpptraj_align() {
     echo
     echo "trajout $out"
     echo "run"
+}
+
+plot_line() {
+    echo "$PLOT_PYTHON $AMBER_MD_ROOT/analyze_md.py"
 }
 
 cpptraj_lastframe() {

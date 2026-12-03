@@ -24,6 +24,8 @@
 #               'run')
 #   heat        heat.mdin continues rheat: 'irest=1, ntx=5' (legacy ntx=1 drew new velocities at
 #               tempi; M5.3, Javier)
+#   plots       local run_min/heat/equil/prod.sh end with '$PLOT_PYTHON <repo>/analyze_md.py'
+#               (dat/*.dat -> dat/*.png; not in run_prod.slurm)
 #   equil       one process_equil.cpptraj for every system (legacy: combine_equil.cpptraj in the
 #               stage scripts, none in the monolithic one), and the representative pdb is the
 #               last frame via a second 'lastframe' pass (legacy: onlyframes 50 50 1)

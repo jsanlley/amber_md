@@ -129,6 +129,9 @@ process_lines() {
     echo
     prod_lines
     process_lines
+    echo
+    echo "# Plot the data files (dat/*.dat -> dat/*.png)"
+    plot_line
 } > "$out/run_prod.sh"
 chmod +x "$out/run_prod.sh"
 
