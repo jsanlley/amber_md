@@ -139,6 +139,7 @@ For a given biological structure, the parameters include:
 
 Notes:
 - GPU selection: the run scripts number GPUs as `nvidia-smi` does (`CUDA_DEVICE_ORDER=PCI_BUS_ID`), e.g. `CUDA_VISIBLE_DEVICES=1 ./run_prod.sh`. On our workstation, `pmemd.cuda` runs NPT production of the 68,000-atom MPro monomer at about 286 ns/day on the RTX 6000 Ada.
+- Plots: `analyze_md.py` picks the y ranges automatically. Fix them per quantity with `PLOT_YLIM` in the configuration (e.g. `PLOT_YLIM='TEMP=300:320 rmsf=0:4'`, used by the run scripts), or re-plot by hand: `analyze_md.py --ylim TEMP=300:320 --ylim rmsf=0:4 . ../../processed`.
 - To do (after the refactoring): re-evaluate how the outputs are organized, especially the processed trajectories and the data written by each stage (min, heat, equil, prod).
 
 ### Part 2: Trajectory analysis and post-processing

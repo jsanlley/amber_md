@@ -29,7 +29,8 @@
 #   processed_dirs                         'mkdir -p' line for the model/processed folders
 #   plot_line [dir...]                     analyze_md.py call that plots <dir>/dat/**.dat ->
 #                                          <dir>/plots/** (local run scripts, after the
-#                                          processing; PLOT_PYTHON; default dir '.')
+#                                          processing; PLOT_PYTHON; default dir '.'), with a
+#                                          --ylim per PLOT_YLIM entry
 
 cpptraj_readdata() {
     echo "readdata ${SYSTEM_NAME}_$1.mdout name $1"
@@ -60,7 +61,10 @@ cpptraj_align() {
 }
 
 plot_line() {
-    local line="$PLOT_PYTHON $AMBER_MD_ROOT/analyze_md.py"
+    local line="$PLOT_PYTHON $AMBER_MD_ROOT/analyze_md.py" ylim
+    for ylim in $PLOT_YLIM; do
+        line+=" --ylim $ylim"
+    done
     [[ $# -gt 0 ]] && line+=" $*"
     echo "$line"
 }

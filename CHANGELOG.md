@@ -385,3 +385,11 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - pdbs: equilibrated (solvated + dry), prod first/last/average dry, multi-model every-100 (1 model: only 10 frames);
   - data: RMSD equil + prod, RMSF for 306 residues, with plots.
 - Golden: the new `processed/` products are an accepted difference (`run_golden.sh` header). Exit codes are unchanged, and `check_configs.sh` passes. The README output layout is updated.
+- Committed the processing change (4d8c4df). Deleted the superseded outputs in `system/mpro_nirm_monomer` (32 files, git-ignored): the old equil/prod aligned trajectories, the stage-folder `equilibrated.pdb`, the stage `dat/*rmsd*` files and the old `.png` in `dat/`. Heat's outputs are kept.
+
+### 2026-12-03: y-axis ranges for the plots (Javier: options 1 and 2)
+- `analyze_md.py --ylim KEY=MIN:MAX` (repeatable) fixes the y range of one quantity by its data set name (TEMP, PRESS, Density, Etot, EPtot, EKtot, GMAX, RMS, rmsd_heavy, rmsf).
+  - Either end may be empty (`PRESS=:500`), and the other quantities keep the automatic range.
+  - A malformed value stops with a usage message.
+- New key `PLOT_YLIM` (`config/defaults.conf`, empty; example in `config/example.conf`), space-separated `KEY=MIN:MAX`. `plot_line` turns each entry into a `--ylim` in the local run scripts.
+- Checked: with `PLOT_YLIM='TEMP=300:320 PRESS=-500:500 rmsf=0:4'`, the generated run_min/run_prod lines carry the three `--ylim`, and the re-plotted prod temperature uses 300-320 K. Golden exit codes are unchanged (default empty), and `check_configs.sh` passes. The README notes are updated.
