@@ -37,7 +37,8 @@
 #               antechamber/run_antechamber.sh with the legacy antechamber/run_parm.sh. Accepted:
 #               'module load amber' and the cp to ../tleap are in run_parm.sh; the DU grep is a
 #               check that stops (or a fix with LIGAND_DU_TYPE); echo lines; parmchk2 reads the
-#               .ac as before, with the frcmods in LIGAND_FRCMODS order
+#               .ac as before, with the frcmods in LIGAND_FRCMODS order; the sed that drops the
+#               'ATTN, need revision' lines from the ff19SB frcmod (M5.3)
 
 set -euo pipefail
 

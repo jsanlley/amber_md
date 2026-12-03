@@ -7,6 +7,9 @@
 # scripts for what each stage contains. A stage that was already generated is skipped
 # ('file already exists...') unless --force is given.
 #
+# Also writes <prep_dir>/run_prep.sh, which runs the three stages in order (each stage can still
+# be run on its own from its folder).
+#
 # Generates only; the run_*.sh scripts are executed separately.
 #
 # Usage: prep/make_prep.sh [-f|--force] <system.conf> [prep_dir]
@@ -38,3 +41,32 @@ here=$(dirname "$0")
 bash "$here/make_min.sh"   "${force_flag[@]}" "$conf" "$prep/min"
 bash "$here/make_heat.sh"  "${force_flag[@]}" "$conf" "$prep/heat"
 bash "$here/make_equil.sh" "${force_flag[@]}" "$conf" "$prep/equil"
+
+# Run script for all preparation stages
+run_prep=$prep/run_prep.sh
+if [[ -e $run_prep && ${#force_flag[@]} -eq 0 ]]; then
+    echo "file already exists... ($run_prep)"
+    exit 0
+fi
+cat > "$run_prep" << 'EOF'
+#!/bin/bash
+
+# Run the preparation stages in order: minimization, heating, equilibration. Each stage runs in
+# its own folder and ends with its processing (process_<stage>.cpptraj -> <stage>/dat); check
+# those outputs before production. A stage can also be run on its own: cd min && ./run_min.sh
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+echo 'Running minimization...'
+(cd min && ./run_min.sh)
+
+echo 'Running heating...'
+(cd heat && ./run_heat.sh)
+
+echo 'Running equilibration...'
+(cd equil && ./run_equil.sh)
+echo 'Done!'
+EOF
+chmod +x "$run_prep"
+echo "preparation run script written to $run_prep"

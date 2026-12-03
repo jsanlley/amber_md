@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off, M5.2 per-stage processing done; next M5.3 run_prep.sh + make_md.sh → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off, M5.2 per-stage processing done; M5.3 run_prep.sh + make_md.sh + system/ test system: parm done, prep/prod running → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -227,3 +227,26 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - `heated.pdb` / `equilibrated.pdb` have one frame each (51,981 atoms).
   - prod with 2 active segments (2 × 2,501 frames) → 500-frame aligned trajectory in 14 s; mean T 310.0 K; heavy-atom RMSD mean 4.2 Å, last 7.4 Å.
 - Golden: new processing lines are accepted differences (documented in `run_golden.sh`). In the legacy protein_ligand `process_prod.cpptraj`, every line is unchanged. build/parm modes and `check_configs.sh` are unchanged.
+
+### 2026-12-02: M5.3 run_prep.sh, make_md.sh, system/ test system
+- Committed M5.2 (a1b2c55).
+- `prep/make_prep.sh` also writes `prep/run_prep.sh`: min → heat → equil in order (`set -euo pipefail`). Each stage can still be run on its own.
+- New `make_md.sh [-f|--force] <structure.pdb> <system.conf> [model_dir]`, generation only:
+  - It validates the config and checks that the pdb name matches `PDB` before creating anything.
+  - It runs `make_filetree.sh`, then copies `LIGAND_PDB` (covalent: also `LIGAND_MC`) from the pdb's folder into the model folder, never overwriting.
+  - It then runs `make_parm_{apo,ncov,cov}.sh` (from `LIGAND_MODE`), `make_prep.sh` and `make_prod.sh`, passing `--force` through.
+- New `system/` folder (Javier): a shared test system run through the whole pipeline. It's MPro monomer + nirmatrelvir covalently bound to Cys145, NRM, copied read-only from `data/mpro/.../mpro_nirm_monomer`:
+  - Inputs: `mpro_nirm_monomer.pdb`, `nrm_145.pdb`, and `reference/nrm_145/` (prepin + frcmods).
+  - `nrm_145.mc` was reconstructed from the CONECT caps: OMIT ACE C27 O6 C28 H39-41 and NME N7 H38 C29 H42-44.
+  - `mpro_nirm_monomer.conf` uses short test lengths: heat/equil 2 ps, prod 1 ns, `PROD_WRITE_PS=10`.
+  - Also a README and a `.gitignore` for the generated model folder.
+- Toy peptide end-to-end (scratch, `BOX_PAD=20`; with 10 Å, pmemd.cuda refused the 38 Å box, ≤ 2 hash cells): make_md → parm → prep → prod ran with exit 0, and every `dat/` series and aligned trajectory was written.
+- system/ parm results:
+  - antechamber leaves the thioimidate N (C5=N2-H, from Cys addition to the nitrile) as DU. Javier chose `LIGAND_DU_TYPE=N`, the reference type.
+  - The regenerated `nrm_145.prepin` is byte-identical to the reference, which confirms the `.mc`.
+  - The gaff frcmod equals `.frcmod2` apart from line order and the `CT-N-C-O` improper (1.1 vs 10.5; parmchk2 version).
+  - Test solvation: V = 583,093 Å³, q = −4 → 53 Na+/Cl- + 4 Na+ (legacy 52 + 4). Build `Errors = 0`.
+- **Fix (Javier: option A):** parmchk2 `-a Y -p parm19.dat` (parm10.dat gives the same) writes 9 zero terms marked `ATTN, need revision`, e.g. the CM-S bond. Loaded after the gaff frcmod, these zeros replaced gaff's values, so in the prmtop the SG–C5 bond was 0.00.
+  - `run_antechamber.sh` now drops those lines from `<prefix>_ff19SB.frcmod` (`sed -i '/ATTN, need revision/d'`), which reproduces the reference `.frcmod1`. The original parametrization had done the same.
+  - The test system's existing frcmod was fixed in place and the build rerun, without rerunning antechamber. SG–C5 is now 249.8 kcal/mol/Å², 1.781 Å.
+- Golden: `parm_cov` gets one new accepted line (the sed), documented in `run_golden.sh`. The parm_cov/build/prep exit codes are unchanged from HEAD; parm_ncov and `check_configs.sh` pass.

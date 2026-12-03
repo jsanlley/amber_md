@@ -19,7 +19,9 @@
 #                                         AMBER types) -> <prefix>.ac -> DU atom check
 #                                         -> prepgen (.mc) -> <prefix>.prepin
 #                                         -> parmchk2: <prefix>_gaff.frcmod and
-#                                            <prefix>_ff19SB.frcmod (-a Y, LIGAND_PARMCHK_PARM)
+#                                            <prefix>_ff19SB.frcmod (-a Y, LIGAND_PARMCHK_PARM;
+#                                            'ATTN, need revision' zero terms removed, so the
+#                                            gaff values are used for them)
 #   parm/tleap/<PDB>, parm/tleap/tleap_solvate_test.in
 #   parm/run_parm.sh                      runs, in order:
 #       PART 2  PARAMETRIZE CUSTOM AMINO ACID   run_antechamber.sh
@@ -161,6 +163,10 @@ prepgen -i $ac_fixed -o $LIGAND_PREPIN -m $LIGAND_MC -rn $lig
 echo 'Running parmchk2...'
 parmchk2 -i $ac_fixed -f ac -o $gaff_frcmod
 parmchk2 -i $ac_fixed -f ac -o $parm_frcmod -a Y -p \$AMBERHOME/dat/leap/parm/$LIGAND_PARMCHK_PARM
+
+# Drop the terms parmchk2 could not find in $LIGAND_PARMCHK_PARM (zeros marked 'ATTN, need revision'):
+# loaded after the gaff frcmod, they would replace its values with 0 (e.g. the CM-S bond)
+sed -i '/ATTN, need revision/d' $parm_frcmod
 echo 'Done!'
 EOF
 
