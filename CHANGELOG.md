@@ -340,3 +340,11 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - **Fix: `config/example.conf` ion counts.** It still set `NA_SALT=52 CL_SALT=52 NA_NEUTRAL=4` uncommented, as "required". Values set in a config override the ions calculated from the test solvation, so a config copied from the example would silently get the legacy 52 + 4.
   - They are now commented out, documented as optional overrides of the calculation (`parm/calc_ions.sh`), and `CL_NEUTRAL` was added.
   - Checked: a config copied from the example (with `LIGAND_MODE=none`) generates every stage with `make_md.sh`, and its `run_parm.sh` passes the calculated ions to `write_build.sh`. `check_configs.sh` passes; the test configs are unaffected.
+- **M5.4 README:**
+  - New "Setup" section: requirements, cloning, and using the repository from a separate project directory of pdbs + configurations, with a `make_md.sh` example.
+  - "Repository Structure" shows the real tree; the planned tools are listed separately.
+  - "Output layout" shows the per-stage outputs (`dat/`, snapshots, aligned trajectories, `prod/1` replicas) and notes that files are read in place.
+  - "Workflow" Part 1 has the actual commands and checks; notes cover GPU selection and the benchmark, plus the output-organization to-do.
+  - Part 2 points to the per-stage processing.
+  - Javier's wording is kept, with grammar, capitalization and markdown syntax corrected.
+- With M5.4, the refactor plan (M0-M7) is complete. Next: Javier's new test case, then the Later list (output organization first).

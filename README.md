@@ -1,55 +1,97 @@
 # AMBER MD workflow
 Scripts in this directory prepare and run AMBER molecular dynamics simulations, including input and shell scripts for `pmemd.cuda`.
 The scripts in this repository:
--organize a structure within a directory with the filetree described below
--write simulation, run, and analysis scripts into the target project directory.
-The preparation process follows a modular approach, where users check the outputs at each stage of the preparation process by running dedicated scripts for each stage
+- organize a structure within a directory with the filetree described below;
+- write simulation, run, and analysis scripts into the target project directory, from one configuration file per system (`config/example.conf`; protocol defaults in `config/defaults.conf`).
 
+The preparation process follows a modular approach, where users check the outputs at each stage of the preparation process by running dedicated scripts for each stage. Every stage processes its own outputs with cpptraj and plots them (`<stage>/dat/*.png`).
+
+## Setup
+Requirements:
+- Bash and AMBER 22 (`module load amber/22`: tleap, antechamber, prepgen, parmchk2, pmemd.cuda, cpptraj, ambpdb).
+- An NVIDIA GPU for `pmemd.cuda` (production can also run on an HPC cluster through SLURM).
+- Python with NumPy and Matplotlib for the plots (the Python of AMBER 22 has both; see `PLOT_PYTHON` in `config/defaults.conf`).
+
+Clone the repository once, anywhere:
+```bash
+git clone https://github.com/jsanlley/amber_md.git ~/tools/amber_md
+```
+
+The scripts never write into the repository. Keep the structures to simulate in a separate project directory, one prepared pdb and one configuration file per system, for example:
+```
+my_project/
+├── mpro_apo_monomer.pdb       # apo protein
+├── mpro_apo_monomer.conf      # SYSTEM_NAME=mpro_apo_monomer, NRES=306, LIGAND_MODE=none
+├── mpro_lig_monomer.pdb       # protein + noncovalent ligand (residue LIG after the protein)
+├── LIG.pdb                    # the ligand alone (no CONECT records)
+└── mpro_lig_monomer.conf      # SYSTEM_NAME=mpro_lig_monomer, NRES=306, LIGAND_MODE=noncovalent, LIGAND_NAME=LIG
+```
+Start each configuration from `config/example.conf`. The pdb file name must match `PDB` in the configuration (default `<SYSTEM_NAME>.pdb`). Then, from `my_project/`:
+```bash
+~/tools/amber_md/make_md.sh mpro_apo_monomer.pdb mpro_apo_monomer.conf   # creates my_project/mpro_apo_monomer/
+~/tools/amber_md/make_md.sh mpro_lig_monomer.pdb mpro_lig_monomer.conf   # also copies LIG.pdb into the model folder
+```
+Each command creates a model folder next to the pdb (layout below) and writes the inputs and run scripts of every stage; nothing is run yet (see "Workflow"). The generated run scripts call the repository scripts by their absolute paths, so keep the repository where it was cloned (or run `make_md.sh --force` again after moving it).
+
+`system/` is a complete worked example (SARS-CoV-2 main protease monomer with covalently bound nirmatrelvir): see `system/README.md`.
 
 ## Repository Structure
-tools/ (this repository)
-        md/
-        make_filetree.sh
-        clean_pdb.sh
-        extract_ligand.sh
-        prepare_pdb.sh
-        make_parm.sh
-        make_prep.sh # includes parameters for min, equil, heat, prod input files scripts (include analysis cpptraj input script currently missing)
-                make_min.sh
-                make_equil.sh
-                make_prod.sh # makes only one replica first (1), additional replicas can be copied out.
-        make_prep_openmm.sh # make input file for openmm
-        test_protocol_apo_pmemd.sh
-                #includes input scripts to generate parm/prep input and run files for a given apo system
-        test_protocol_noncovalent_pmemd.sh
+```
+amber_md/ (this repository)
+├── make_md.sh             # one command: filetree + the inputs and run scripts of every stage (generation only)
+├── make_filetree.sh       # model folder tree + the pdb
+├── analyze_md.py          # plots each stage's dat/*.dat -> dat/*.png (called by the run scripts)
+├── config/
+│   ├── defaults.conf      # protocol defaults (force fields, lengths, masks, run environment)
+│   └── example.conf       # documented per-system configuration template
+├── lib/                   # shared bash helpers (configuration loading, tleap pieces, cpptraj processing)
+├── parm/
+│   ├── make_parm_apo.sh   # no ligand
+│   ├── make_parm_ncov.sh  # noncovalent ligand (antechamber -> .lib)
+│   ├── make_parm_cov.sh   # covalent ligand as a custom amino acid (antechamber -> prepgen with .mc -> .prepin)
+│   ├── calc_ions.sh       # salt and neutralizing ions from the test solvation (box volume, net charge)
+│   └── write_build.sh     # tleap build input
+├── prep/
+│   ├── make_prep.sh       # min + heat + equil, and prep/run_prep.sh
+│   ├── make_min.sh
+│   ├── make_heat.sh
+│   ├── make_equil.sh
+│   └── run_gamd_test.sh   # GaMD test (separate workflow, later)
+├── prod/
+│   └── make_prod.sh       # makes only one replica first (1); additional replicas can be copied (cp -r 1 2)
+├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh)
+├── system/                # worked example, run end to end
+└── legacy/                # the scripts this refactoring replaced (see legacy/README.md)
+```
+Planned: `clean_pdb.sh`, `extract_ligand.sh`, `prepare_pdb.sh`, `make_prep_openmm.sh` (input files for OpenMM).
+
 ## Output layout (for a given model file using these scripts)
 ```
 model/ # the structure you are working on (also found within the data directory)
 ├── <structure>.pdb
-├── parm/ # small molecule parametrization
-│   ├── run_parm.sh # runs the parametrization protocol
-│   ├── antechamber/       # If a ligand is present
-│   └── tleap/             # Topology files
-├── prep/ # input scripts for different stages in MD
-│   ├── run_prep.sh # run scripts to run the different stages of preparation at once, can also be run from each directory (currently missing analysis portion using cpptraj)
-│   ├── min/
-│   ├── heat/
-│   └── equil/
-├── prod/ # md replicas
-│   ├── run_prod.sh
-│   └── replicas/
-├── processed/ # processed replica/trajectory files (key md files are copied/linked here too)
-│   ├── <system>.prmtop    # Solvated and/or dry topology
-│   ├── <trajectory>.nc   # Solvated/dry, resolution (1ns/frame, etc), and frame variants
-│   ├── <structure>.pdb   # First, last, and average structures
-│   └── clustered/         # MDance output, clustering of trajectores that best represent the conf ensemble (how its moving)
-        -kmeans (conventional)
-        -mdance-nani 
-***
-└── network/ # network analysis using wisp (projec)
-    ├── distmat/           # Distance coefficient matrix
-    ├── covarmat/          # Covariance coefficient matrix
-    ├── mimat/             # Mutual information matrix
+├── parm/ # small-molecule parametrization and system build
+│   ├── run_parm.sh        # ligand parameters -> test solvation -> ion counts -> build
+│   ├── antechamber/       # if a ligand is present
+│   └── tleap/             # topology files (<system>_solvated.prmtop, .inpcrd, .pdb)
+├── prep/ # input scripts for the different stages of preparation
+│   ├── run_prep.sh        # runs the stages of preparation at once; each can also be run from its directory
+│   ├── min/               # min1-5, <system>_minimized.pdb, dat/
+│   ├── heat/              # rheat + heat, <system>_heated.pdb, aligned trajectory, dat/
+│   └── equil/             # requil + equil, <system>_equilibrated.pdb, aligned trajectory, dat/
+├── prod/ # MD replicas
+│   └── 1/                 # run_prod.sh (local), run_prod.slurm (HPC), aligned trajectory, dat/
+│                          # more replicas: cp -r 1 2
+├── processed/ # processed replica/trajectory files (key MD files are copied/linked here too)
+│   ├── <system>.prmtop    # solvated and/or dry topology
+│   ├── <trajectory>.nc    # solvated/dry, resolution (1 ns/frame, etc.), and frame variants
+│   ├── <structure>.pdb    # first, last, and average structures
+│   └── clustered/         # MDANCE output: clustering of the trajectories into the conformations that best represent the ensemble
+│       ├── kmeans/        # conventional
+│       └── mdance-nani/
+└── network/ # network analysis using WISP (project dependent)
+    ├── distmat/           # distance coefficient matrix
+    ├── covarmat/          # covariance coefficient matrix
+    ├── mimat/             # mutual information matrix
     └── wisp/              # WISP inputs and outputs
         ├── node-usage.csv
         ├── edge-usage.csv
@@ -58,32 +100,43 @@ model/ # the structure you are working on (also found within the data directory)
         ├── output.txt
         └── input.py
 ```
-**analysis of trajectories are project dependent and may be reused as needed for different projects
-** main analysis of the notebooks with the plots will be here (plots )
+Each stage reads the files it needs in place, by relative path (the topology from `parm/tleap`, the starting structure from the previous stage); nothing is copied between stages.
+
+- The analysis of trajectories is project dependent and may be reused as needed for different projects.
+- The main analysis notebooks, with their plots, will be here.
 
 ## Workflow
-For a given biological structure the parameters include:
-- Oligomerization state (if any)
-- Presence and amount of small molecules, if any and wether or not these are covalently attached to a given residue/site (ligand)
-- Substitution mutation/missing or additional residues
-- pH at which protonation states are calculated for titratable residues
+For a given biological structure, the parameters include:
+- the oligomerization state (if any);
+- the presence and number of small molecules (ligands), if any, and whether or not they are covalently attached to a given residue/site;
+- substitution mutations, and missing or additional residues;
+- the pH at which the protonation states of titratable residues are calculated.
 
 ### Part 1: Preparation of an equilibrated structure (starting point)
-1. Prepare PDB file/manually inspect using preparation script (pending, current separate protocol)
-        Notes on "prepared" structure criteria for biomolecular modeling:
-        A prepared PDB should have:
-        - Hydrogens modeled.
-        - No unintended caps or truncated residues.
-        - Heteroatoms identified so the intended ligand can be selected, if present.
-        - Waters retained or removed as seen necessary.
-2. Create filetree. (filetree.sh)
-3. Make/run parametrization files, if needed (make_parm.sh -> run_parm.sh) # defines parametrization scheme
+1. Prepare the PDB file and inspect it manually (preparation script pending; currently a separate protocol).
 
-4. Prepare model for simulation. (make_prep.sh -> run_prep.sh) # defines solvation box parameters/choice of forcefield/etc
-5. Evaluate simulation outputs, ensure physical validity, obtain starting measurememnts from equilibrated structure (starting point for collective variables and replica comparison).
-6. Copy overt to HPC, run production simulations and obtain benchmark values. (make_prod.sh -> run_prod.py)
+   Notes on the criteria for a "prepared" structure for biomolecular modeling. A prepared PDB should have:
+   - hydrogens modeled;
+   - no unintended caps or truncated residues;
+   - heteroatoms identified, so the intended ligand can be selected, if present;
+   - waters retained or removed as necessary.
 
-### Part 2: Trajectory analysis and post processing
-Process production simulation (process_prod.sh)
-Analyze trajectories/calculate networks/run clustering/calculate pocket volume (run_wisp.py)
+   Ligand systems also need, next to the pdb:
+   - noncovalent: the ligand pdb (no CONECT records), named as `LIGAND_PDB` (default `<LIGAND_NAME>.pdb`);
+   - covalent: the capped custom residue pdb (ACE/NME caps) and its prepgen `.mc` file (`LIGAND_PDB`, `LIGAND_MC`).
+2. Write the system configuration: copy `config/example.conf` and set at least `SYSTEM_NAME`, `NRES` and `LIGAND_MODE` (plus the ligand keys for ligand systems).
+3. Create the filetree and the inputs of every stage: `make_md.sh <structure.pdb> <system.conf> [model_dir]` (or the stage generators one by one: `make_filetree.sh`, `parm/make_parm_<apo|ncov|cov>.sh`, `prep/make_prep.sh`, `prod/make_prod.sh`).
+4. Run the parametrization and build the solvated system: `parm/run_parm.sh`. This defines the parametrization scheme, the solvation box and the ion counts (0.150 M NaCl plus neutralizing ions, calculated from a test solvation).
+   Check the ligand `.prepin`/`.frcmod` files (covalent: atoms that antechamber leaves as `DU` need `LIGAND_DU_TYPE`), the ion counts printed by the script, and `Errors = 0` in `parm/tleap/tleap_build.out`.
+5. Prepare the model for simulation: `prep/run_prep.sh` (minimization -> heating -> equilibration).
+   Evaluate the simulation outputs and ensure physical validity (`prep/*/dat/*.png`: energy going down, temperature at 310 K, density and pressure settling, RMSD), and obtain starting measurements from the equilibrated structure (the starting point for collective variables and replica comparison).
+6. Run the production simulations, locally (`prod/1/run_prod.sh`) or on an HPC cluster (`sbatch run_prod.slurm`), and obtain benchmark values. When copying to the cluster, keep the model folder layout: production reads `parm/tleap/<system>_solvated.prmtop` and `prep/equil/<system>_equil.rst` by relative path.
 
+Notes:
+- GPU selection: the run scripts number GPUs as `nvidia-smi` does (`CUDA_DEVICE_ORDER=PCI_BUS_ID`), e.g. `CUDA_VISIBLE_DEVICES=1 ./run_prod.sh`. On our workstation, `pmemd.cuda` runs NPT production of the 68,000-atom MPro monomer at about 286 ns/day on the RTX 6000 Ada.
+- To do (after the refactoring): re-evaluate how the outputs are organized, especially the processed trajectories and the data written by each stage (min, heat, equil, prod).
+
+### Part 2: Trajectory analysis and post-processing
+Each stage already checks its own outputs (`process_<stage>.cpptraj`, plotted by `analyze_md.py`).
+1. Process the production simulations (`process_prod.sh`).
+2. Analyze the trajectories: calculate networks, run clustering, and calculate pocket volumes (`run_wisp.py`).
