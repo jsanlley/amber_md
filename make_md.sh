@@ -3,7 +3,7 @@
 # Set up a model folder for a system in one command: create the filetree from the prepared pdb,
 # then write the inputs and run scripts of every stage (README "Workflow", Part 1):
 #
-#   make_filetree.sh                      model/{parm,prep,prod/1,processed,network} + the pdb
+#   make_filetree.sh                      model/{parm,prep,prod/1,processed} + the pdb
 #   parm/make_parm_<apo|ncov|cov>.sh      picked from LIGAND_MODE (none, noncovalent, covalent)
 #   prep/make_prep.sh                     prep/{min,heat,equil} + prep/run_prep.sh
 #   prod/make_prod.sh                     prod/1
@@ -19,7 +19,7 @@
 # Usage: make_md.sh [-f|--force] <structure.pdb> <system.conf> [model_dir]
 #   structure.pdb  prepared pdb; its file name must match PDB in the config
 #                  (default <SYSTEM_NAME>.pdb)
-#   model_dir      default: pdb name without .pdb (as make_filetree.sh)
+#   model_dir      default: pdb (as make_filetree.sh)
 #   --force        overwrite stage files that were already generated
 
 set -euo pipefail
@@ -42,7 +42,7 @@ pdb=$1
 [[ -f $pdb ]] || die "pdb file not found: $pdb"
 [[ -f $2 ]] || die "config not found: $2"
 conf=$(realpath "$2")
-model=${3:-$(basename "$pdb" .pdb)}
+model=${3:-pdb}
 
 # Validate the config before creating anything
 load_config "$conf"

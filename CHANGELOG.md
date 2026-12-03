@@ -401,3 +401,16 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 - The moved README now describes the new location, how to run with `$AMBER_MD/make_md.sh`, and the `plots/` and `processed/` checks.
 - Removed from the repository with `git rm -r system` (history keeps it). The README points to the external worked example.
 - README (Javier: reflect the move, especially in Setup): the Setup example now separates the data directory (`data/my_project/`: pdbs, configs, model folders with outputs) from the project directory (`projects/my_project/`: README + symbolic links to the model folders), with the `make_md.sh` and `ln -s` commands; the worked example is described as following that layout; the intro and output layout lines say "data directory"; the `analyze_md.py` line in Repository Structure also mentions `processed/` and `--ylim`.
+
+### 2026-12-03: default model folder name is `pdb/`
+- Javier: the model folder is named `pdb` instead of the pdb's name. `make_filetree.sh` and `make_md.sh` default `model_dir` to `pdb` (usage/header text updated); the pdb is still copied in under its own name.
+- README Setup: the two-system example passes `model_dir` explicitly (both systems share `data/my_project/`, so the default would put them in the same `pdb/`), and the setup paragraph states the default.
+- Test system README (`data/test_md_project/README.md`, outside the repo): the `make_md.sh` command passes `mpro_nirm_monomer`, and the rerun/`--force` note says to keep it.
+
+### 2026-12-03: `network/` removed from the model folder tree
+- Javier: network analysis (distance/covariance/MI matrices, WISP) is a separate workflow, so `make_filetree.sh` no longer creates `network/{distmat,covarmat,mimat,wisp}`. Header comments in `make_filetree.sh` and `make_md.sh` and the README output layout updated (`processed/` is now the last entry).
+
+### 2026-12-03: downstream analyses moved to `ANALYSIS_README.md`
+- Javier: networks and pocket volumes are separate analyses, written later; the goal of amber_md is to prepare, simulate and process simulations for subsequent analysis.
+- New `ANALYSIS_README.md` (planned, not implemented): the processed inputs it starts from, the removed `network/` layout (distmat, covarmat, mimat, wisp + WISP outputs, `run_wisp.py`), and pocket volumes.
+- README: the intro states the scope and points to it; Workflow Part 2 step 2 keeps only clustering (MDANCE, `processed/clustered/`) plus a pointer; Repository Structure lists the new file.

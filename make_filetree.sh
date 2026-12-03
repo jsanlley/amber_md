@@ -9,7 +9,6 @@
 #   prep/          min/, heat/, equil/
 #   prod/          1/ (first replica; prod/make_prod.sh writes it, copy it for more: cp -r 1 2)
 #   processed/     clustered/ (MDance output)
-#   network/       distmat/, covarmat/, mimat/, wisp/
 #
 # The script only creates directories and copies the pdb; it does not run anything.
 # Re-running it on an existing model directory is safe: existing directories are kept
@@ -20,7 +19,7 @@ set -euo pipefail
 usage() {
     echo "Usage: $0 <structure.pdb> [model_dir]" >&2
     echo "  structure.pdb  prepared pdb (hydrogens, caps, ligand naming; see README 'Input structure')" >&2
-    echo "  model_dir      directory to create (default: pdb name without .pdb)" >&2
+    echo "  model_dir      directory to create (default: pdb)" >&2
     exit 2
 }
 
@@ -31,7 +30,7 @@ pdb=$1
 [[ $pdb == *.pdb ]] || { echo "expected a .pdb file: $pdb" >&2; exit 2; }
 
 structure=$(basename "$pdb" .pdb)
-model=${2:-$structure}
+model=${2:-pdb}
 
 # Stage directories (relative to the model directory)
 stage_dirs=(
@@ -42,10 +41,6 @@ stage_dirs=(
     prep/equil
     prod/1                      # first replica; more are copies of it (cp -r 1 2)
     processed/clustered         # MDance output
-    network/distmat             # distance coefficient matrix
-    network/covarmat            # covariance coefficient matrix
-    network/mimat               # mutual information matrix
-    network/wisp                # WISP inputs and outputs
 )
 
 for dir in "${stage_dirs[@]}"; do
