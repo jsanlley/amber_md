@@ -4,7 +4,7 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off, M5.2 per-stage processing done; M5.3 run_prep.sh + make_md.sh + system/ test system: parm + prep done, heat now continues rheat velocities, equil/prod rerunning → prep wrapper → prod → tleap
+- Current milestone: **M3, stage generators**: M3 done (min, heat, equil, prep wrapper, prod); **M4, parm stage**: M4.1 build input, M4.2 test solvation + ion calculation, M4.3 make_parm_apo.sh, M4.4 make_parm_ncov.sh, M4.5 make_parm_cov.sh done; M4 complete; AMBER pinned to amber/22; **M5**: M5.1 relative-path hand-off, M5.2 per-stage processing done; M5.3 run_prep.sh + make_md.sh + system/ test system + analyze_md.py done (whole pipeline run end to end); next M5.4 README workflow → prep wrapper → prod → tleap
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
@@ -270,3 +270,45 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - New key `PLOT_PYTHON='$AMBERHOME/miniconda/bin/python'` in `defaults.conf`.
   - New accepted golden difference, documented in `run_golden.sh`. `check_configs.sh` passes.
 - Tested on the system/ min, heat and equil `dat/` files: 18 plots. The generated line also runs under `set -euo pipefail` after `module load amber/22`.
+- Committed analyze_md.py (6e53f3d).
+- **system/ end to end, new chain** (heat with `irest=1`):
+  - equil: T 310.6 K; density 0.969 → 0.998 g/cc; heavy-atom RMSD up to 0.69 Å.
+  - prod (1 ns NPT, exit 0, 56 min):
+    - T 311.2 K mean.
+    - Density 0.998 → 1.027–1.030 g/cc from 200 ps on.
+    - Pressure −393 → ~0 bar (mean −44).
+    - Heavy-atom RMSD 1.2–1.7 Å, last 1.49 Å.
+    - `prod_aligned.nc` has 10 frames (100 frames, stride 10).
+  - Plots: `analyze_md.py` was run by hand on equil and prod/1, which were generated before the hook; 14 plots.
+- **GPU numbering:** CUDA orders devices fastest-first, so `CUDA_VISIBLE_DEVICES=1` selected the **T1000**, not the RTX 6000 Ada (`nvidia-smi` index 1). Every pmemd.cuda run so far in M5.3 ran on the T1000 (25–28 ns/day). With `CUDA_DEVICE_ORDER=PCI_BUS_ID` the indices match `nvidia-smi`.
+- **Benchmarks** for this system (67,683 atoms), RTX 6000 Ada (`system/mpro_nirm_monomer/bench`, not committed):
+
+  | engine | setup | ns/day |
+  |---|---|---|
+  | pmemd.cuda | NPT (Berendsen) | 285.8 |
+  | pmemd.cuda | NVT | 386.8 |
+  | OpenMM 8.1.2 (QMMM env) | NPT (MC barostat) | 380.1 |
+  | OpenMM 8.1.2 | NVT | 480.0 |
+  | OpenMM 8.1.2 | NPT, HMR 4 fs | 711.2 |
+  | OpenMM 8.1.2 | NVT, HMR 4 fs | 889.8 |
+  | pmemd.cuda | T1000, NPT | 28.1 |
+  | pmemd.MPI | 64 cores, NPT | 12.7 |
+
+  - cuPotential (`nv-openmm-plugin` 0.3.5) needs OpenMM 8.4 and CUDA 13.4 (driver R615, or `cuda-compat-13-4` on R580). Not installed; moved to Later.
+- **New M6 candidates:**
+  - `CUDA_DEVICE_ORDER=PCI_BUS_ID` in `LOCAL_ENV_SETUP`.
+  - Monte Carlo barostat (`barostat=2`).
+  - HMR with a 4 fs step.
+  - `irest=1` for equil and prod (already listed).
+
+### 2026-12-03: finishing the refactor (plan: M6.1, M6.2, M7, then the M5.4 README)
+- Agreed (Javier):
+  - M6 covers two fixes: GPU numbering and `irest=1` for equil/prod. The Monte Carlo barostat, HMR/4 fs, equil length and cuPotential are deferred.
+  - M7 moves the legacy code into `legacy/` (`git mv`, nothing deleted).
+  - Tests stay as the legacy golden comparison, with documented accepted differences.
+  - No reruns of `system/` unless absolutely necessary; a new test case comes later.
+  - **Later, important:** re-evaluate how the outputs are organized: the processed trajectories, and the data each step writes (min, heat, equil, prod).
+- **M6.1 GPU numbering:** `LOCAL_ENV_SETUP` (`config/defaults.conf`) now also does `export CUDA_DEVICE_ORDER=PCI_BUS_ID`, so `CUDA_VISIBLE_DEVICES` uses the `nvidia-smi` indices. CUDA's default is fastest-first, which made index 1 the T1000.
+  - It is written into every local run script: run_parm, run_min, run_heat, run_equil, run_prod. `run_prod.slurm` is unchanged, since Delta assigns the GPU.
+  - Checked with no MD run: a scratch `make_md.sh` generation has the line in all 5 local scripts and not in the slurm script. A CUDA driver query with `CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=1` sees one device, the RTX 6000 Ada.
+  - Golden: the extra line is an accepted difference (`run_golden.sh` header). Exit codes are unchanged (parm_ncov 0, the others 1 with only documented differences), and `check_configs.sh` passes.
