@@ -7,9 +7,9 @@
 # nothing is executed (no tleap, pmemd.cuda, cpptraj, sbatch).
 #
 # Reference sets:
-#   stage/           numbered stage generators in old_md_scripts/1-prep .. 5-prod
-#   monolithic/      prep/make-mdin-peptide-full-main.sh
-#   protein_ligand/  old_md_scripts/0-parm/old_protein*/ (1-make_parm, 2-make_prep, 3-make_md)
+#   stage/           numbered stage generators in legacy/old_md_scripts/1-prep .. 5-prod
+#   monolithic/      legacy/prep/make-mdin-peptide-full-main.sh
+#   protein_ligand/  legacy/old_md_scripts/0-parm/old_protein*/ (1-make_parm, 2-make_prep, 3-make_md)
 #
 # Fixed example inputs (match the legacy MPro defaults):
 #   system name = sys, ligand = LIG, ligand charge = 0, job name = job
@@ -25,7 +25,7 @@ set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 fixtures=$repo/tests/fixtures
-legacy=$repo/old_md_scripts
+legacy=$repo/legacy/old_md_scripts
 
 if [[ -e $fixtures ]]; then
     echo "fixtures already exist, not overwritten: $fixtures" >&2
@@ -92,7 +92,7 @@ run_legacy "$stage/common/prod" "$legacy/5-prod/make_prod.slurm" sys job
 # are named <state>_min1.mdout etc. This is reproduced as-is.
 # ---------------------------------------------------------------------------
 for state in monomer dimer dimer_asym; do
-    run_legacy "$fixtures/monolithic/$state" "$repo/prep/make-mdin-peptide-full-main.sh" "$state" job
+    run_legacy "$fixtures/monolithic/$state" "$repo/legacy/prep/make-mdin-peptide-full-main.sh" "$state" job
 done
 
 # ---------------------------------------------------------------------------

@@ -76,7 +76,7 @@ load_config() {
 
 # derive_defaults
 # Fill in every value that depends on the system and was not set in the config.
-# The defaults reproduce the legacy stage generators (old_md_scripts/2-min/make_min.sh,
+# The defaults reproduce the legacy stage generators (legacy/old_md_scripts/2-min/make_min.sh,
 # 3-heat/make_heat.sh, 4-equil/make_equil_*.sh):
 #   PROTEIN_MASK          :1-NRES
 #   LIGAND_MASK           :NRES+1  or  :NRES+1-NRES+LIGAND_NRES   (empty for apo)
@@ -92,7 +92,7 @@ load_config() {
 #                         solvated prmtop/inpcrd without extension, relative to a stage folder
 #                         (prep/min, prep/heat, prep/equil, prod/<rep>): stages read it in place
 # Ligand parameter files loaded by tleap (names as written by the protein_ligand parm scripts,
-# old_md_scripts/0-parm/old_protein*/1-make_parm.sh):
+# legacy/old_md_scripts/0-parm/old_protein*/1-make_parm.sh):
 #   noncovalent  LIGAND_PDB=<LIG>.pdb (antechamber input),
 #                LIGAND_FRCMOD=<LIG>.frcmod, LIGAND_LIB=<LIG>.lib
 #   covalent     LIGAND_PDB=<LIG>_capped.pdb (capped custom amino acid); the other files are
@@ -160,7 +160,7 @@ make_stage_dir() {
 }
 
 # steps_from_ps <ps>
-# Number of MD steps for a duration in ps with timestep DT (same math as calculate_steps.py).
+# Number of MD steps for a duration in ps with timestep DT (same math as legacy/calculate_steps.py).
 steps_from_ps() {
     awk -v ps="$1" -v dt="$DT" 'BEGIN { printf "%d\n", ps / dt + 0.5 }'
 }

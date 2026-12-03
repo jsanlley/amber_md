@@ -319,3 +319,20 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - Checked with no MD run (scratch `make_md.sh --force`): requil, equil and prod have `irest=1, ntx=5`. Every `-c` file is an MD restart with velocities: heat.rst → requil, requil.rst → equil, equil.rst → prod1, prodN-1.rst → prodN. min and rheat are unchanged.
   - The existing `system/` outputs were made with `irest=0` and were not rerun. The run behaviour (no step-0 frame, continuous time) will be checked on the next test case.
   - Golden: `irest=1` in equil/prod is an accepted difference (`run_golden.sh` header). Exit codes are unchanged, and `check_configs.sh` passes.
+- Committed M6.2 (4a9f484).
+- **M7 legacy code moved to `legacy/`** (`git mv`, history kept, nothing edited or deleted):
+  - `old_md_scripts/` → `legacy/old_md_scripts/`
+  - `prep/{make-mdin-peptide-full-main.sh,make_prod.sh,analyze_prep.sh}` → `legacy/prep/`
+  - `parm/solvate-pdb.sh` → `legacy/parm/`
+  - `prod/old_cpptraj_scripts/` → `legacy/prod/`
+  - `INSTRUCTIONS.md`, `calculate_steps.py` → `legacy/`
+  - `prep/run_gamd_test.sh` stays, for the later GaMD workflow.
+  - New `legacy/README.md`: what each file was and what replaced it.
+- Paths updated:
+  - `tests/make_fixtures.sh` (`legacy=$repo/legacy/old_md_scripts`, plus the monolithic generator path).
+  - Path mentions in comments: `lib/common.sh`, `config/defaults.conf`, `tests/configs/*/*.conf`.
+- Checks:
+  - Golden output for every mode is identical before and after the move, apart from temporary folder names, with the same exit codes. `check_configs.sh` passes.
+  - `tests/make_fixtures.sh`, run in a scratch copy of the repo with `tests/fixtures` removed, regenerates fixtures identical to `tests/fixtures/` (`diff -r`).
+  - `make_md.sh` still generates every stage in a fresh scratch model folder.
+- **Later (Javier, important, after the refactor):** re-evaluate how the outputs are organized, especially the processed trajectories (`processed/`, the `<sys>_*_aligned.nc` in each stage) and the data each step writes in min, heat, equil and prod (mdout/rst/nc/info, `dat/*.dat` + `.png`, snapshot pdbs).
