@@ -116,7 +116,7 @@ stages+=(min5)
     echo "mkdir -p dat"
     echo "cpptraj -i process_min.cpptraj"
     echo
-    echo "# Plot the data files (dat/*.dat -> dat/*.png)"
+    echo "# Plot the data files (dat/*.dat -> plots/*.png)"
     plot_line
 } > "$out/run_min.sh"
 chmod +x "$out/run_min.sh"

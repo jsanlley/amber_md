@@ -348,3 +348,10 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - Part 2 points to the per-stage processing.
   - Javier's wording is kept, with grammar, capitalization and markdown syntax corrected.
 - With M5.4, the refactor plan (M0-M7) is complete. Next: Javier's new test case, then the Later list (output organization first).
+
+### 2026-12-03: plots in their own directory
+- Committed M5.4 (0985a56) and pushed to origin.
+- Javier: each stage's `.dat` files stay in `<stage>/dat/`, and the plots go to a separate `<stage>/plots/`.
+  - `analyze_md.py` now writes `<stage>/plots/<name>.png`, creating `plots/`. This applies to min, heat, equil and prod/N, since the same script serves every stage.
+  - Updated: the run-script comments (`make_min/heat/equil/prod.sh`), `lib/process.sh`, the `run_golden.sh` header and the README (text and output layout).
+- Checked without running MD: re-plotting the existing `system/` data gave plots in `plots/` matching the `.dat` count in each stage (min 5, heat 4, equil 9, prod/1 5). Golden exit codes are unchanged.

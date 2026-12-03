@@ -3,8 +3,8 @@
 Plot the cpptraj data files of the MD stages (README "Workflow": process_<stage>.cpptraj).
 
 Every stage's processing writes its data files to <stage>/dat (min, heat, equil, prod/N). This
-script reads each dat/*.dat and writes a plot next to it with the same name (.png): one subplot
-per data column, stacked, against the first column (Nstep, Time or Frame).
+script reads each dat/*.dat and writes a plot with the same name to <stage>/plots (.png): one
+subplot per data column, stacked, against the first column (Nstep, Time or Frame).
 
     min    dat/minN_energy.dat                  EPtot, GMAX, RMS per minimization round
     heat   dat/<sys>_{rheat,heat}_temp.dat      TEMP
@@ -74,10 +74,10 @@ def y_label(name):
     return name
 
 
-def plot_dat(path):
+def plot_dat(path, plot_dir):
     '''
     Plot one data file: one subplot per data column against the first column.
-    The plot is written next to the data file (<name>.png). Return the plot path.
+    The plot is written to plot_dir as <name>.png. Return the plot path.
     '''
     header, data = read_dat(path)
     if data is None:
@@ -100,7 +100,8 @@ def plot_dat(path):
     axes[0].set_title(os.path.basename(path))
 
     plt.tight_layout()
-    out = os.path.splitext(path)[0] + '.png'
+    name = os.path.splitext(os.path.basename(path))[0]
+    out = os.path.join(plot_dir, name + '.png')
     plt.savefig(out, dpi=150)
     plt.close(fig)
     return out
@@ -119,8 +120,10 @@ def main():
             print(f'no dat/*.dat files in {stage_dir}', file=sys.stderr)
             status = 1
             continue
+        plot_dir = os.path.join(stage_dir, 'plots')  # plots kept apart from the data files
+        os.makedirs(plot_dir, exist_ok=True)
         for path in dat_files:
-            out = plot_dat(path)
+            out = plot_dat(path, plot_dir)
             if out:
                 print(f'plot written: {out}')
     return status

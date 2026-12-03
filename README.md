@@ -4,7 +4,7 @@ The scripts in this repository:
 - organize a structure within a directory with the filetree described below;
 - write simulation, run, and analysis scripts into the target project directory, from one configuration file per system (`config/example.conf`; protocol defaults in `config/defaults.conf`).
 
-The preparation process follows a modular approach, where users check the outputs at each stage of the preparation process by running dedicated scripts for each stage. Every stage processes its own outputs with cpptraj and plots them (`<stage>/dat/*.png`).
+The preparation process follows a modular approach, where users check the outputs at each stage of the preparation process by running dedicated scripts for each stage. Every stage processes its own outputs with cpptraj and plots them (data in `<stage>/dat/`, plots in `<stage>/plots/`).
 
 ## Setup
 Requirements:
@@ -40,7 +40,7 @@ Each command creates a model folder next to the pdb (layout below) and writes th
 amber_md/ (this repository)
 ├── make_md.sh             # one command: filetree + the inputs and run scripts of every stage (generation only)
 ├── make_filetree.sh       # model folder tree + the pdb
-├── analyze_md.py          # plots each stage's dat/*.dat -> dat/*.png (called by the run scripts)
+├── analyze_md.py          # plots each stage's dat/*.dat -> plots/*.png (called by the run scripts)
 ├── config/
 │   ├── defaults.conf      # protocol defaults (force fields, lengths, masks, run environment)
 │   └── example.conf       # documented per-system configuration template
@@ -75,11 +75,11 @@ model/ # the structure you are working on (also found within the data directory)
 │   └── tleap/             # topology files (<system>_solvated.prmtop, .inpcrd, .pdb)
 ├── prep/ # input scripts for the different stages of preparation
 │   ├── run_prep.sh        # runs the stages of preparation at once; each can also be run from its directory
-│   ├── min/               # min1-5, <system>_minimized.pdb, dat/
-│   ├── heat/              # rheat + heat, <system>_heated.pdb, aligned trajectory, dat/
-│   └── equil/             # requil + equil, <system>_equilibrated.pdb, aligned trajectory, dat/
+│   ├── min/               # min1-5, <system>_minimized.pdb, dat/, plots/
+│   ├── heat/              # rheat + heat, <system>_heated.pdb, aligned trajectory, dat/, plots/
+│   └── equil/             # requil + equil, <system>_equilibrated.pdb, aligned trajectory, dat/, plots/
 ├── prod/ # MD replicas
-│   └── 1/                 # run_prod.sh (local), run_prod.slurm (HPC), aligned trajectory, dat/
+│   └── 1/                 # run_prod.sh (local), run_prod.slurm (HPC), aligned trajectory, dat/, plots/
 │                          # more replicas: cp -r 1 2
 ├── processed/ # processed replica/trajectory files (key MD files are copied/linked here too)
 │   ├── <system>.prmtop    # solvated and/or dry topology
@@ -129,7 +129,7 @@ For a given biological structure, the parameters include:
 4. Run the parametrization and build the solvated system: `parm/run_parm.sh`. This defines the parametrization scheme, the solvation box and the ion counts (0.150 M NaCl plus neutralizing ions, calculated from a test solvation).
    Check the ligand `.prepin`/`.frcmod` files (covalent: atoms that antechamber leaves as `DU` need `LIGAND_DU_TYPE`), the ion counts printed by the script, and `Errors = 0` in `parm/tleap/tleap_build.out`.
 5. Prepare the model for simulation: `prep/run_prep.sh` (minimization -> heating -> equilibration).
-   Evaluate the simulation outputs and ensure physical validity (`prep/*/dat/*.png`: energy going down, temperature at 310 K, density and pressure settling, RMSD), and obtain starting measurements from the equilibrated structure (the starting point for collective variables and replica comparison).
+   Evaluate the simulation outputs and ensure physical validity (`prep/*/plots/*.png`: energy going down, temperature at 310 K, density and pressure settling, RMSD), and obtain starting measurements from the equilibrated structure (the starting point for collective variables and replica comparison).
 6. Run the production simulations, locally (`prod/1/run_prod.sh`) or on an HPC cluster (`sbatch run_prod.slurm`), and obtain benchmark values. When copying to the cluster, keep the model folder layout: production reads `parm/tleap/<system>_solvated.prmtop` and `prep/equil/<system>_equil.rst` by relative path.
 
 Notes:
