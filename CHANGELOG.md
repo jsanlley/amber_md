@@ -392,7 +392,8 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - Either end may be empty (`PRESS=:500`), and the other quantities keep the automatic range.
   - A malformed value stops with a usage message.
 - New key `PLOT_YLIM` (`config/defaults.conf`, empty; example in `config/example.conf`), space-separated `KEY=MIN:MAX`. `plot_line` turns each entry into a `--ylim` in the local run scripts.
-- Checked: with `PLOT_YLIM='TEMP=300:320 PRESS=-500:500 rmsf=0:4'`, the generated run_min/run_prod lines carry the three `--ylim`, and the re-plotted prod temperature uses 300-320 K. Golden exit codes are unchanged (default empty), and `check_configs.sh` passes. The README notes are updated.
+- Checked: with `PLOT_YLIM='TEMP=0:320 PRESS=-500:500 rmsf=0:10'`, the generated run_min/run_prod lines carry the three `--ylim`, and the re-plotted prod temperature uses 300-320 K. Golden exit codes are unchanged (default empty), and `check_configs.sh` passes. The README notes are updated.
+- density y-axis ranges 0-1
 
 ### 2026-12-03: test system moved out of the repository (code and data apart)
 - Javier: code and data in separate places. The repository keeps the code only.
@@ -451,3 +452,21 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 ### 2026-12-03: README Setup: one directory per model
 - Pull of the GitHub README edit (af76308): rebased the 5 local commits onto it. Resolving the README conflict with `git checkout --ours` took GitHub's whole file and dropped the local README changes; restored in cef63d2 (pre-rebase README + the GitHub Setup example), checked by diff.
 - Javier: each project consists of different models; each model has its own directory with the necessary files, and the scripts are run from it. Setup rewritten accordingly: `projects/my_project/<model>/{<model>.pdb, <model>.conf, ligand files, md/}`, `make_md.sh` run from each model directory (creates `md/`; `model_dir` optional). Removed the data/project symlink split and the stale `data/test_md_project` worked-example pointer (test systems: `projects/test_md_project/`). The GitHub example's mismatched names and cut-off `ln -s` line are gone with it.
+
+### 2026-12-04: preparation on the workstation, production on the cluster
+- Javier: run parametrization and preparation (min, heat, equil) on the workstation, where they can be monitored and tested (the full protocol, ~6 min on the RTX 6000 Ada; no shorter profile), and the production replicas on the supercomputer allocation (Delta): copy the whole model folder there, one SLURM job per replica, copy the results back with a generated rsync script.
+- New config keys `CLUSTER_HOST` (ssh destination) and `CLUSTER_DIR` (directory that receives the model folder) in `config/defaults.conf` (empty) and `config/example.conf` (commented examples).
+- New generator `make_cluster.sh`, called by `make_md.sh` after `prep/make_prod.sh`:
+  - `md/sync_cluster.sh push|pull`: `push` makes `CLUSTER_DIR/<model folder name>` (ssh) and copies the whole model folder (`rsync -av`); `pull` copies `prep/prod/` and `processed/` back and plots them locally with `analyze_md.py` (`plot_line`, `LOCAL_ENV_SETUP`), since the cluster job doesn't plot. No `--delete` on either side. Stops with a message when the two keys are empty.
+  - `md/prep/prod/submit_prod.sh [N ...]`: `sbatch -J <SCHED_JOB_NAME>_rep<N> run_prod.slurm` in every numbered replica folder (or the ones given).
+  - Both start with `source_guard`; `make_cluster.sh` stops if `PROCESSED` is outside the model folder (it would not be copied).
+- `run_prod.slurm` is unchanged: it already uses only relative paths.
+- README: Workflow step 6 is the cluster path (keys, replicas, push, submit, pull); Repository Structure and Output layout list the new scripts.
+- Checked on a scratch generation of the apo test system with stub `ssh`/`rsync`/`sbatch` (nothing copied or submitted): without the keys `push` stops (exit 2); with them, `push`/`pull` print the expected ssh/rsync commands and paths, `pull` plots the copied apo replica data (12 replica + 6 RMSD/RMSF plots), `submit_prod.sh` submits replicas 1-3 with distinct names (or only those given; a missing folder stops it), sourcing leaves the shell open. Golden exit codes unchanged; `check_configs.sh` passes.
+- Javier set his Delta login and path in `config/defaults.conf`; moved (Javier's choice) into the system config (`projects/test_md_project/apo/7UU6.conf`), since `defaults.conf` is public on GitHub. `defaults.conf` keeps the keys empty, with a note to set them per system.
+- Fix: every model folder is named `md`, so `CLUSTER_DIR/<model folder name>` sent every model to the same `<dir>/md`. The remote path now mirrors the local layout (Javier's choice): `<CLUSTER_DIR>/<project>/<model directory>/md`, e.g. `/scratch/.../data/test_md_project/apo/md`. README and `example.conf` updated.
+- Javier: copy only what production needs, in both directions (the whole folder would take a while). `sync_cluster.sh`:
+  - `push` sends only `parm/tleap/<system>_solvated.prmtop` (from `TOPOLOGY`), `prep/equil/<system>_equil.rst`, `prep/prod/submit_prod.sh` and, in every replica folder, `prod.mdin`, `run_prod.slurm`, `process_prod.cpptraj` (`rsync -avR`, relative paths kept). It stops if the prmtop or the restart is missing (prep not run yet). `make_cluster.sh` also stops if `TOPOLOGY` is outside the model folder.
+  - `pull` (Javier: processed + logs) brings back `processed/` (dry prmtop, aligned solvated and dry trajectories, pdbs, RMSD/RMSF) and `prep/prod/` without the raw trajectories (`--exclude='*.nc'`: mdout, info, restart, dat/, job logs); the raw `.nc` stay on the cluster.
+  - Checked with ssh/rsync stubs mapping the cluster path to a local folder (real rsync, nothing sent): `push` of a model with local test outputs in replicas 1-2 sent 9 files (no `.nc`, pdbs or prep files); `pull` of simulated cluster outputs brought mdout/info/rst/dat/job log and `processed/`, no raw `.nc`, and made the plots; `push` without the equilibration restart stops. Golden exit codes unchanged; `check_configs.sh` passes.
+- README: Javier edited it in the meantime; the cluster workflow text listed above (step 6, structure, layout) is not in the current README.

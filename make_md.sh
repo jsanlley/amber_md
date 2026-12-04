@@ -7,6 +7,7 @@
 #   parm/make_parm_<apo|ncov|cov>.sh      picked from LIGAND_MODE (none, noncovalent, covalent)
 #   prep/make_prep.sh                     prep/{min,heat,equil} + prep/run_prep.sh
 #   prep/make_prod.sh                     prep/prod/1
+#   make_cluster.sh                       sync_cluster.sh (push/pull) + prep/prod/submit_prod.sh
 #
 # Generates only; nothing is run. The stages are then run and checked one at a time:
 #   parm/run_parm.sh -> prep/run_prep.sh -> prep/prod/1/run_prod.sh (or sbatch run_prod.slurm)
@@ -74,7 +75,9 @@ cd "$model"
 bash "$here/parm/$make_parm" "${force_flag[@]}" "$conf"
 bash "$here/prep/make_prep.sh" "${force_flag[@]}" "$conf"
 bash "$here/prep/make_prod.sh" "${force_flag[@]}" "$conf"
+bash "$here/make_cluster.sh" "$conf"
 
 echo
 echo "model folder ready: $model"
-echo "next: $model/parm/run_parm.sh, then $model/prep/run_prep.sh, then production (prep/prod/1)"
+echo "next: $model/parm/run_parm.sh, then $model/prep/run_prep.sh, then production: locally (prep/prod/1/run_prod.sh)"
+echo "      or on the cluster ($model/sync_cluster.sh push, then prep/prod/submit_prod.sh there, then sync_cluster.sh pull)"
