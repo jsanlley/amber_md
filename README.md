@@ -4,7 +4,7 @@ The scripts in this repository:
 - organize a structure within a directory with the filetree described below;
 - write simulation, run, and analysis scripts into a model directory (outside the repository), from one configuration file per system (`config/example.conf`; protocol defaults in `config/defaults.conf`).
 
-The goal is to prepare, simulate and process simulations for subsequent analysis; the analyses themselves (clustering, networks, pocket volumes) are separate workflows (`ANALYSIS_README.md`).
+The goal is to prepare, simulate and process simulations for subsequent analysis; the analyses themselves (clustering, networks, pocket volumes) are separate workflows (`ANALYSIS_README.md`) starting from the defaults/example config files and gradaully through every step of the simulation process.
 
 The preparation process follows a modular approach, where users check the outputs at each stage of the preparation process by running dedicated scripts for each stage. Every stage processes its own outputs with cpptraj and plots them (data in `<stage>/dat/`, plots in `<stage>/plots/`).
 
@@ -20,6 +20,8 @@ git clone https://github.com/jsanlley/amber_md.git ~/tools/amber_md
 ```
 
 The repository holds code only, and the scripts never write into it. Each project is a separate directory (e.g. on the lab storage) with one directory per model; a model directory holds that system's input files, and the scripts are run from it:
+
+The scripts here generate the necessary files to run md simulations on a given protein system in the apo or covalently/noncovalently bound to a small molecule. Different approaches have been replicated for the different systems.
 ```
 projects/my_project/
 ├── protein/                    # model directory: an apo protein
