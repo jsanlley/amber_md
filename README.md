@@ -4,7 +4,9 @@ The scripts in this repository:
 - organize a structure within a directory with the filetree described below;
 - write simulation, run, and analysis scripts into a model directory (outside the repository), from one configuration file per system (`config/example.conf`; protocol defaults in `config/defaults.conf`).
 
-The goal is to prepare, simulate and process simulations for subsequent analysis; the analyses themselves (clustering, networks, pocket volumes) are separate workflows (`ANALYSIS_README.md`) starting from the defaults/example config files and gradaully through every step of the simulation process.
+The scripts generate the files needed to run MD simulations of a protein system, apo or bound to a small molecule (covalently or noncovalently). Different approaches have been replicated for the different systems.
+
+The goal is to prepare, simulate and process simulations for subsequent analysis, starting from the defaults/example config files and going gradually through every step of the simulation process; the analyses themselves (clustering, networks, pocket volumes) are separate workflows (`ANALYSIS_README.md`).
 
 The preparation process follows a modular approach, where users check the outputs at each stage of the preparation process by running dedicated scripts for each stage. Every stage processes its own outputs with cpptraj and plots them (data in `<stage>/dat/`, plots in `<stage>/plots/`).
 
@@ -20,8 +22,6 @@ git clone https://github.com/jsanlley/amber_md.git ~/tools/amber_md
 ```
 
 The repository holds code only, and the scripts never write into it. Each project is a separate directory (e.g. on the lab storage) with one directory per model; a model directory holds that system's input files, and the scripts are run from it:
-
-The scripts here generate the necessary files to run md simulations on a given protein system in the apo or covalently/noncovalently bound to a small molecule. Different approaches have been replicated for the different systems.
 ```
 projects/my_project/
 ├── protein/                    # model directory: an apo protein
@@ -50,6 +50,8 @@ Test systems for this pipeline are kept the same way, outside the repository, in
 amber_md/ (this repository)
 ├── make_md.sh             # one command: filetree + the inputs and run scripts of every stage (generation only)
 ├── make_filetree.sh       # model folder tree + the pdb
+├── make_cluster.sh        # sync_cluster.sh (push/pull to the cluster) + prep/prod/submit_prod.sh (called by make_md.sh)
+├── calculate_salt.py      # ions for a box volume (Å^3) and concentration (mM); needs scipy
 ├── ANALYSIS_README.md     # planned downstream analyses (clustering, networks, pocket volumes), separate workflows
 ├── analyze_md.py          # plots dat/**/*.dat -> plots/**/*.png for each stage and processed/<stage>/{rmsd,rmsf} (called by the run scripts; --ylim)
 ├── config/
@@ -69,6 +71,8 @@ amber_md/ (this repository)
 │   ├── make_equil.sh
 │   ├── make_prod.sh       # production: makes only one replica first (prod/1); additional replicas can be copied (cp -r 1 2)
 │   └── run_gamd_test.sh   # GaMD test (separate workflow, later)
+├── openmm/
+│   └── run_md_openmm.py   # the same protocol (min -> heat -> equil -> prod) with OpenMM instead of pmemd.cuda
 ├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh)
 └── legacy/                # the scripts this refactoring replaced (see legacy/README.md)
 ```
@@ -78,6 +82,7 @@ Planned: `clean_pdb.sh`, `extract_ligand.sh`, `prepare_pdb.sh`, `make_prep_openm
 ```
 md/ # model folder (default name; or model_dir): the structure you are working on (in the data directory, linked from the project)
 ├── <structure>.pdb
+├── sync_cluster.sh        # push the production inputs to the cluster / pull the results back (CLUSTER_HOST, CLUSTER_DIR)
 ├── parm/ # small-molecule parametrization and system build
 │   ├── run_parm.sh        # ligand parameters -> test solvation -> ion counts -> build
 │   ├── antechamber/       # if a ligand is present
@@ -88,6 +93,7 @@ md/ # model folder (default name; or model_dir): the structure you are working o
 │   ├── heat/              # rheat + heat, <system>_heated.pdb, aligned trajectory, dat/, plots/
 │   ├── equil/             # requil + equil, dat/, plots/ (trajectory products in processed/equil/)
 │   └── prod/ # MD replicas
+│       ├── submit_prod.sh # on the cluster: one SLURM job per replica folder (or ./submit_prod.sh 2 3)
 │       └── 1/             # run_prod.sh (local), run_prod.slurm (HPC), dat/, plots/ (trajectory products in processed/prod/)
 │                          # more replicas: cp -r 1 2
 └── processed/ # processed trajectories, one folder per stage (written by process_equil/process_prod)
@@ -136,7 +142,11 @@ For a given biological structure, the parameters include:
    Check the ligand `.prepin`/`.frcmod` files (covalent: atoms that antechamber leaves as `DU` need `LIGAND_DU_TYPE`), the ion counts printed by the script, and `Errors = 0` in `parm/tleap/tleap_build.out`.
 5. Prepare the model for simulation: `prep/run_prep.sh` (minimization -> heating -> equilibration).
    Evaluate the simulation outputs and ensure physical validity (`prep/*/plots/*.png`: energy going down, temperature at 310 K, density and pressure settling, RMSD), and obtain starting measurements from the equilibrated structure (the starting point for collective variables and replica comparison).
-6. Run the production simulations, locally (`prep/prod/1/run_prod.sh`) or on an HPC cluster (`sbatch run_prod.slurm`), and obtain benchmark values. When copying to the cluster, keep the model folder layout: production (`prep/prod/<N>`) reads `parm/tleap/<system>_solvated.prmtop` and `prep/equil/<system>_equil.rst` by relative path, and writes to `processed/prod/`.
+6. Run the production simulations, locally (`prep/prod/1/run_prod.sh`) or on an HPC cluster with SLURM (e.g. Delta), and obtain benchmark values. Make more replicas first by copying the first one (`cp -r 1 2` in `prep/prod`). On a cluster:
+   - set `CLUSTER_HOST` (ssh destination) and `CLUSTER_DIR` (base directory there) in the system config, not in `config/defaults.conf` (it is public), then regenerate with `make_md.sh --force`;
+   - `./sync_cluster.sh push` (model folder) copies only what production needs (solvated prmtop, equilibration restart, the replica inputs) to `<CLUSTER_DIR>/<project>/<model directory>/md`;
+   - on the cluster: `cd` there, then `cd prep/prod && ./submit_prod.sh`;
+   - back on the workstation: `./sync_cluster.sh pull` brings back `processed/` and the production logs (the raw `.nc` stay on the cluster) and plots them.
 7. Check the processed trajectories. Each run script ends with its processing (`process_<stage>.cpptraj`) and plots (`analyze_md.py`): equilibration into `processed/equil/` (visualization, quick inspection), each production replica into `processed/prod/` (visualization and subsequent analysis), with the RMSD and RMSF in `rmsd/` and `rmsf/` (layout above).
 
 Clustering (MDANCE), network analysis (WISP) and pocket volumes are separate analyses of the processed trajectories, planned in `ANALYSIS_README.md`.
@@ -146,3 +156,5 @@ Notes:
 - Long stages (prep, production) run in the foreground and stop if the terminal closes or the SSH connection drops. Run them in `tmux` (detach with `Ctrl-b d`, reattach with `tmux attach`), or in the background with a log: `nohup ./run_prep.sh > run_prep.log 2>&1 &`, then `tail -f run_prep.log`.
 - GPU selection: the run scripts number GPUs as `nvidia-smi` does (`CUDA_DEVICE_ORDER=PCI_BUS_ID`), e.g. `CUDA_VISIBLE_DEVICES=1 ./run_prod.sh`. On our workstation, `pmemd.cuda` runs NPT production of the 68,000-atom MPro monomer at about 286 ns/day on the RTX 6000 Ada.
 - Plots: `analyze_md.py` picks the y ranges automatically. Fix them per quantity with `PLOT_YLIM` in the configuration (e.g. `PLOT_YLIM='TEMP=300:320 rmsf=0:4'`, used by the run scripts), or re-plot by hand: `analyze_md.py --ylim TEMP=300:320 --ylim rmsf=0:4 . ../../../processed/prod/rmsd ../../../processed/prod/rmsf` (from `prep/prod/1`).
+- OpenMM: `openmm/run_md_openmm.py` runs the same protocol (min -> heat -> equil -> prod) with OpenMM ≥ 8 and NumPy instead of `pmemd.cuda`. Copy it into the model folder, set `SYSTEM_NAME`, `NRES` and `LIGAND_MASK` in its PARAMETERS block, and run `python run_md_openmm.py [min heat equil prod]`; outputs go to `openmm_md/`, laid out like `prep/`. The step-by-step guide is in the script header.
+- `calculate_salt.py -v <volume Å^3> -c <concentration mM>` prints the number of ion pairs for a box. `parm/run_parm.sh` already computes the ion counts itself (`parm/calc_ions.sh`); this is a stand-alone check.

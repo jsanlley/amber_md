@@ -392,8 +392,7 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - Either end may be empty (`PRESS=:500`), and the other quantities keep the automatic range.
   - A malformed value stops with a usage message.
 - New key `PLOT_YLIM` (`config/defaults.conf`, empty; example in `config/example.conf`), space-separated `KEY=MIN:MAX`. `plot_line` turns each entry into a `--ylim` in the local run scripts.
-- Checked: with `PLOT_YLIM='TEMP=0:320 PRESS=-500:500 rmsf=0:10'`, the generated run_min/run_prod lines carry the three `--ylim`, and the re-plotted prod temperature uses 300-320 K. Golden exit codes are unchanged (default empty), and `check_configs.sh` passes. The README notes are updated.
-- density y-axis ranges 0-1
+- Checked: with `PLOT_YLIM='TEMP=300:320 PRESS=-500:500 rmsf=0:4'`, the generated run_min/run_prod lines carry the three `--ylim`, and the re-plotted prod temperature uses 300-320 K. Golden exit codes are unchanged (default empty), and `check_configs.sh` passes. The README notes are updated.
 
 ### 2026-12-03: test system moved out of the repository (code and data apart)
 - Javier: code and data in separate places. The repository keeps the code only.
@@ -470,3 +469,6 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - `pull` (Javier: processed + logs) brings back `processed/` (dry prmtop, aligned solvated and dry trajectories, pdbs, RMSD/RMSF) and `prep/prod/` without the raw trajectories (`--exclude='*.nc'`: mdout, info, restart, dat/, job logs); the raw `.nc` stay on the cluster.
   - Checked with ssh/rsync stubs mapping the cluster path to a local folder (real rsync, nothing sent): `push` of a model with local test outputs in replicas 1-2 sent 9 files (no `.nc`, pdbs or prep files); `pull` of simulated cluster outputs brought mdout/info/rst/dat/job log and `processed/`, no raw `.nc`, and made the plots; `push` without the equilibration restart stops. Golden exit codes unchanged; `check_configs.sh` passes.
 - README: Javier edited it in the meantime; the cluster workflow text listed above (step 6, structure, layout) is not in the current README.
+
+### 2026-12-04: preferred plot ranges (Javier)
+- Y ranges for the test systems: `TEMP=0:320`, `rmsf=0:10`, `Density=0:1.5` (a water box settles at ~1.0-1.03 g/cc). Not set in any config yet; to use them, set `PLOT_YLIM='TEMP=0:320 rmsf=0:10 Density=0:1.5'` in the system config (e.g. `projects/test_md_project/apo/7UU6.conf`, where the example line is still commented out).
