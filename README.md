@@ -61,7 +61,8 @@ amber_md/ (this repository)
 ├── parm/
 │   ├── make_parm_apo.sh   # no ligand
 │   ├── make_parm_ncov.sh  # noncovalent ligand (antechamber -> .lib)
-│   ├── make_parm_cov.sh   # covalent ligand as a custom amino acid (antechamber -> prepgen with .mc -> .prepin)
+│   ├── make_parm_cov.sh   # covalent ligand as a custom amino acid (antechamber -> prepgen with .mc -> .prepin,
+│   │                      #   or prebuilt parameters: LIGAND_PARAMS=prebuilt)
 │   ├── calc_ions.sh       # salt and neutralizing ions from the test solvation (box volume, net charge)
 │   └── write_build.sh     # tleap build input
 ├── prep/
@@ -71,12 +72,19 @@ amber_md/ (this repository)
 │   ├── make_equil.sh
 │   ├── make_prod.sh       # production: makes only one replica first (prod/1); additional replicas can be copied (cp -r 1 2)
 │   └── run_gamd_test.sh   # GaMD test (separate workflow, later)
+├── structure/             # step 1: mmCIF -> prepared pdb, and the covalent custom residue (Python)
+│   ├── prepare_structure.py          # mmCIF -> pdb: altlocs, selection, missing atoms, protonation (PROPKA),
+│   │                                 #   hydrogens, covalent residue renamed to its prepin, tleap-ready
+│   ├── build_missing_schrodinger.py  # missing residues/side chains with Schrödinger (grow + Prime), for --model
+│   ├── extract_site.py               # covalent site from mmCIF: bonded residue + ligand + cap atoms
+│   ├── build_capped.py               # ACE/NME-capped custom residue with hydrogens (RDKit), for make_parm_cov.sh
+│   └── compare_prepin.py             # compare two prepins (types, charges); writes the mmCIF -> prepin name map
 ├── openmm/
 │   └── run_md_openmm.py   # the same protocol (min -> heat -> equil -> prod) with OpenMM instead of pmemd.cuda
 ├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh)
 └── legacy/                # the scripts this refactoring replaced (see legacy/README.md)
 ```
-Planned: `clean_pdb.sh`, `extract_ligand.sh`, `prepare_pdb.sh`, `make_prep_openmm.sh` (input files for OpenMM).
+Planned: `make_prep_openmm.sh` (input files for OpenMM).
 
 ## Output layout (for a given model file using these scripts)
 ```
@@ -125,7 +133,7 @@ For a given biological structure, the parameters include:
 - the pH at which the protonation states of titratable residues are calculated.
 
 ### Part 1: Preparation of an equilibrated structure (starting point)
-1. Prepare the PDB file and inspect it manually (preparation script pending; currently a separate protocol).
+1. Prepare the PDB file and inspect it manually. From an mmCIF file (e.g. an RCSB assembly), `structure/prepare_structure.py` does it (see "Structure preparation (step 1, from mmCIF)" below); otherwise prepare it by hand.
 
    Notes on the criteria for a "prepared" structure for biomolecular modeling. A prepared PDB should have:
    - hydrogens modeled;
@@ -135,7 +143,7 @@ For a given biological structure, the parameters include:
 
    Ligand systems also need, next to the pdb:
    - noncovalent: the ligand pdb (no CONECT records), named as `LIGAND_PDB` (default `<LIGAND_NAME>.pdb`);
-   - covalent: the capped custom residue pdb (ACE/NME caps) and its prepgen `.mc` file (`LIGAND_PDB`, `LIGAND_MC`).
+   - covalent: the capped custom residue pdb (ACE/NME caps) and its prepgen `.mc` file (`LIGAND_PDB`, `LIGAND_MC`), or, to reuse existing parameters, the prepin and frcmods (`LIGAND_PARAMS=prebuilt`, `LIGAND_PREPIN`, `LIGAND_FRCMODS`).
 2. Write the system configuration: copy `config/example.conf` and set at least `SYSTEM_NAME`, `NRES` and `LIGAND_MODE` (plus the ligand keys for ligand systems).
 3. Create the filetree and the inputs of every stage: `make_md.sh <structure.pdb> <system.conf> [model_dir]` (or the stage generators one by one: `make_filetree.sh`, `parm/make_parm_<apo|ncov|cov>.sh`, `prep/make_prep.sh`, `prep/make_prod.sh`).
 4. Run the parametrization and build the solvated system: `parm/run_parm.sh`. This defines the parametrization scheme, the solvation box and the ion counts (0.150 M NaCl plus neutralizing ions, calculated from a test solvation).
@@ -158,3 +166,15 @@ Notes:
 - Plots: `analyze_md.py` picks the y ranges automatically. Fix them per quantity with `PLOT_YLIM` in the configuration (e.g. `PLOT_YLIM='TEMP=300:320 rmsf=0:4'`, used by the run scripts), or re-plot by hand: `analyze_md.py --ylim TEMP=300:320 --ylim rmsf=0:4 . ../../../processed/prod/rmsd ../../../processed/prod/rmsf` (from `prep/prod/1`).
 - OpenMM: `openmm/run_md_openmm.py` runs the same protocol (min -> heat -> equil -> prod) with OpenMM ≥ 8 and NumPy instead of `pmemd.cuda`. Copy it into the model folder, set `SYSTEM_NAME`, `NRES` and `LIGAND_MASK` in its PARAMETERS block, and run `python run_md_openmm.py [min heat equil prod]`; outputs go to `openmm_md/`, laid out like `prep/`. The step-by-step guide is in the script header.
 - `calculate_salt.py -v <volume Å^3> -c <concentration mM>` prints the number of ion pairs for a box. `parm/run_parm.sh` already computes the ion counts itself (`parm/calc_ions.sh`); this is a stand-alone check.
+
+### Structure preparation (step 1, from mmCIF)
+`structure/prepare_structure.py <assembly.cif> <out.pdb>` (base `~/miniconda3` Python: Biopython, PDBFixer/OpenMM; `propka3` on PATH) writes a pdb that tleap loads without errors or close contacts (`check`):
+- per residue, the alternate location with the highest occupancy; protein, crystal waters and the covalent ligand kept, everything else (cosolvents, ions) dropped; protein renumbered by sequence position, so author numbering gaps are not mistaken for missing residues;
+- missing residues and atoms built by PDBFixer, or read from `--model`. PDBFixer builds without clash checks: when the tleap check shows contacts around built atoms (e.g. a missing C-terminal residue), build them with Schrödinger instead: `--write-selection sel.pdb`, then `$SCHRODINGER/run structure/build_missing_schrodinger.py sel.pdb model.pdb [--grow A:305:GLN,...]` (grow + Prime side chains + OPLS minimization of the grown residues; `module load schrodinger/2025u2`), then `--model model.pdb`;
+- symmetry-duplicate waters and waters overlapping the solute removed;
+- protonation at `--ph` (default 7.4) from PROPKA; neutral HIS tautomers from OpenMM Modeller's hydrogen-bond check (crude: `--states 41:HID,163:HIE,...` sets states by hand, e.g. to match a published system); hydrogens added, then relaxed with the heavy atoms fixed;
+- the report (`--report`) lists every choice: altlocs, dropped molecules, built atoms, PROPKA pKa values near the pH, protonation states, hydrogen placement.
+
+Covalent ligands (`--covalent RESNUM:LIGCOMP:NEWNAME:name_map.csv:custom.prepin` and `--asu <asu.cif>`, the source of the covalent bond: assembly files have no `_struct_conn`): the bonded residue and the ligand become one custom residue named as in the prepin. Deposited ligand hydrogens are dropped; the custom residue's hydrogens are placed from the crystal heavy atoms with the prepin's topology and names (tleap would place them from the prepin's internal coordinates, which come from another conformation). An N-H with one heavy neighbour (e.g. a thioimidate) has two in-plane positions; the one farther from its neighbours is kept, and the report says which.
+
+To parametrize a new covalent ligand: `structure/extract_site.py` (bonded residue + ligand + cap atoms from the mmCIF) -> `structure/build_capped.py` (ACE/NME-capped residue with hydrogens; cap atoms named as in the `.mc` template, so it works unedited) -> `make_parm_cov.sh` (antechamber, prepgen, parmchk2). To reuse a parameter set (`LIGAND_PARAMS=prebuilt`), `structure/compare_prepin.py old.pdb old.prepin new_capped.pdb new.prepin --map-out map.csv` compares the two sets and writes the mmCIF -> prepin atom-name map that `--covalent` needs.
