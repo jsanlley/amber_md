@@ -63,6 +63,7 @@ amber_md/ (this repository)
 │   ├── make_parm_ncov.sh  # noncovalent ligand (antechamber -> .lib)
 │   ├── make_parm_cov.sh   # covalent ligand as a custom amino acid (antechamber -> prepgen with .mc -> .prepin,
 │   │                      #   or prebuilt parameters: LIGAND_PARAMS=prebuilt)
+│   ├── frcmod_penalties.sh  # lists parmchk2 terms with a high penalty score (run by run_parm.sh)
 │   ├── calc_ions.sh       # salt and neutralizing ions from the test solvation (box volume, net charge)
 │   └── write_build.sh     # tleap build input
 ├── prep/
@@ -78,6 +79,8 @@ amber_md/ (this repository)
 │   ├── build_missing_schrodinger.py  # missing residues/side chains with Schrödinger (grow + Prime), for --model
 │   ├── extract_site.py               # covalent site from mmCIF: bonded residue + ligand + cap atoms
 │   ├── build_capped.py               # ACE/NME-capped custom residue with hydrogens (RDKit), for make_parm_cov.sh
+│   │                                 #   (--sdf: the same molecule for the protonation check)
+│   ├── check_protonation_schrodinger.py  # LigPrep/Epik protonation states of the capped residue at the pH
 │   └── compare_prepin.py             # compare two prepins (types, charges); writes the mmCIF -> prepin name map
 ├── openmm/
 │   ├── run_md_openmm.py   # the same protocol (min -> heat -> equil -> prod) with OpenMM instead of pmemd.cuda
@@ -154,7 +157,7 @@ For a given biological structure, the parameters include:
 2. Write the system configuration: copy `config/example.conf` and set at least `SYSTEM_NAME`, `NRES` and `LIGAND_MODE` (plus the ligand keys for ligand systems).
 3. Create the filetree and the inputs of every stage: `make_md.sh <structure.pdb> <system.conf> [model_dir]` (or the stage generators one by one: `make_filetree.sh`, `parm/make_parm_<apo|ncov|cov>.sh`, `prep/make_prep.sh`, `prep/make_prod.sh`).
 4. Run the parametrization and build the solvated system: `parm/run_parm.sh`. This defines the parametrization scheme, the solvation box and the ion counts (0.150 M NaCl plus neutralizing ions, calculated from a test solvation).
-   Check the ligand `.prepin`/`.frcmod` files (covalent: atoms that antechamber leaves as `DU` need `LIGAND_DU_TYPE`), the ion counts printed by the script, and `Errors = 0` in `parm/tleap/tleap_build.out`.
+   Check the ligand `.prepin`/`.frcmod` files (covalent: atoms that antechamber leaves as `DU` need `LIGAND_DU_TYPE`; the parmchk2 terms with a high penalty score, which run_parm.sh lists), the ion counts printed by the script, and `Errors = 0` in `parm/tleap/tleap_build.out`.
 5. Prepare the model for simulation: `prep/run_prep.sh` (minimization -> heating -> equilibration).
    Evaluate the simulation outputs and ensure physical validity (`prep/*/plots/*.png`: energy going down, temperature at 310 K, density and pressure settling, RMSD), and obtain starting measurements from the equilibrated structure (the starting point for collective variables and replica comparison).
 6. Run the production simulations, locally (`prep/prod/1/run_prod.sh`) or on an HPC cluster with SLURM (e.g. Delta), and obtain benchmark values. Make more replicas first by copying the first one (`cp -r 1 2` in `prep/prod`). On a cluster:
@@ -182,6 +185,6 @@ Notes:
 - protonation at `--ph` (default 7.4) from PROPKA; neutral HIS tautomers from OpenMM Modeller's hydrogen-bond check (crude: `--states 41:HID,163:HIE,...` sets states by hand, e.g. to match a published system); hydrogens added, then relaxed with the heavy atoms fixed;
 - the report (`--report`) lists every choice: altlocs, dropped molecules, built atoms, PROPKA pKa values near the pH, protonation states, hydrogen placement.
 
-Covalent ligands (`--covalent RESNUM:LIGCOMP:NEWNAME:name_map.csv:custom.prepin` and `--asu <asu.cif>`, the source of the covalent bond: assembly files have no `_struct_conn`): the bonded residue and the ligand become one custom residue named as in the prepin. Deposited ligand hydrogens are dropped; the custom residue's hydrogens are placed from the crystal heavy atoms with the prepin's topology and names (tleap would place them from the prepin's internal coordinates, which come from another conformation). An N-H with one heavy neighbour (e.g. a thioimidate) has two in-plane positions; the one farther from its neighbours is kept, and the report says which.
+Covalent ligands (`--covalent RESNUM:LIGCOMP:NEWNAME:name_map.csv:custom.prepin` and `--asu <asu.cif>`, the source of the covalent bond: assembly files have no `_struct_conn`): the bonded residue and the ligand become one custom residue named as in the prepin. Deposited ligand hydrogens are dropped; the custom residue's hydrogens are placed from the crystal heavy atoms with the prepin's topology and names (tleap would place them from the prepin's internal coordinates, which come from another conformation). An N-H with one heavy neighbour (e.g. a thioimidate) has two in-plane positions: by default the less crowded one (soft repulsion with the heavy atoms around and the residue's own hydrogens; reproducible, since Modeller's added hydrogens move from run to run), or the side set with `--imine-h REF:cis|trans` (e.g. `SG:trans`, H anti to the Cys S) in every chain. The report gives the side relative to each neighbour of the C, and lists the C-terminal OXT atoms PDBFixer adds (placed from the crystal C=O, fixed) with their closest heavy atom.
 
-To parametrize a new covalent ligand: `structure/extract_site.py` (bonded residue + ligand + cap atoms from the mmCIF) -> `structure/build_capped.py` (ACE/NME-capped residue with hydrogens; cap atoms named as in the `.mc` template, so it works unedited) -> `make_parm_cov.sh` (antechamber, prepgen, parmchk2). To reuse a parameter set (`LIGAND_PARAMS=prebuilt`), `structure/compare_prepin.py old.pdb old.prepin new_capped.pdb new.prepin --map-out map.csv` compares the two sets and writes the mmCIF -> prepin atom-name map that `--covalent` needs.
+To parametrize a new covalent ligand: `structure/extract_site.py` (bonded residue + ligand + cap atoms from the mmCIF) -> `structure/build_capped.py` (ACE/NME-capped residue with hydrogens; cap atoms named as in the `.mc` template, so it works unedited; `--sdf capped.sdf`) -> `$SCHRODINGER/run structure/check_protonation_schrodinger.py capped.sdf [other_forms.sdf ...]` (LigPrep with Epik Classic and Epik 7 at pH 7.4 ± 2: the states, their populations and Epik's aqueous pKa, checked to keep the covalent bond and the stereocentres; Epik gives the state in water, a binding site can shift it) -> `make_parm_cov.sh` (antechamber, prepgen, parmchk2). The same check applies before reusing a parameter set. To reuse a parameter set (`LIGAND_PARAMS=prebuilt`), `structure/compare_prepin.py old.pdb old.prepin new_capped.pdb new.prepin --map-out map.csv` compares the two sets and writes the mmCIF -> prepin atom-name map that `--covalent` needs.

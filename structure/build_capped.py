@@ -3,7 +3,10 @@
 Bond orders of the ligand come from its RCSB SDF (matched to the mmCIF atoms by coordinates);
 the backbone and caps are added by hand; RDKit adds the hydrogens. Cap atoms are named to
 match the amber_md .mc template (ACE: C81 C82 O83 H84-86, NME: N91 C92 H93-96).
-Usage: build_capped.py <site.json> <ligand.sdf> <resname> <out.pdb>
+Usage: build_capped.py <site.json> <ligand.sdf> <resname> <out.pdb> [--sdf out.sdf]
+  --sdf  also write the molecule as SDF (bond orders, formal charges, 3D, atom names as aliases):
+         input for structure/check_protonation_schrodinger.py, so Epik sees the same molecule
+         antechamber parametrizes
 """
 import json, sys
 import numpy as np
@@ -12,6 +15,7 @@ from rdkit.Chem import AllChem
 from rdkit.Geometry import Point3D
 
 site, sdf, resname, out = sys.argv[1:5]
+sdf_out = sys.argv[sys.argv.index('--sdf') + 1] if '--sdf' in sys.argv else None
 atoms = json.load(open(site))
 lig = Chem.MolFromMolFile(sdf, removeHs=False)
 rw = Chem.RWMol(lig)
@@ -76,3 +80,11 @@ with open(out, 'w') as f:
         f.write(f"HETATM{a.GetIdx()+1:5d} {nm_f:<4s} {resname:>3s}   145    {p.x:8.3f}{p.y:8.3f}{p.z:8.3f}  1.00  0.00          {el:>2s}\n")
     f.write('END\n')
 print('wrote', out)
+if sdf_out:
+    for a in molH.GetAtoms():
+        a.SetProp('molFileAlias', names[a.GetIdx()])
+    molH.SetProp('_Name', f'{resname}_capped')
+    w = Chem.SDWriter(sdf_out)
+    w.write(molH)
+    w.close()
+    print('wrote', sdf_out)

@@ -23,15 +23,20 @@ mmCIF in, PDB out (tleap reads PDB only). Steps:
      dropped). With the prepin given, its hydrogens are placed from the crystal heavy atoms by
      local geometry (prepin topology and names); tleap would place them from the prepin's
      internal coordinates, which come from another conformation. An imine-like N-H (N with one
-     heavy neighbour and one H) has two in-plane positions: the one farther from its
-     neighbours is kept
+     heavy neighbour and one H, e.g. a thioimidate) has two in-plane positions: by default the
+     one farther from its neighbours is kept, chain by chain (so protomers can differ);
+     --imine-h REF:cis|trans places it on the same side of a named atom in every chain. The
+     report says which side was used, relative to each heavy neighbour of the C
   7. write the PDB: Amber residue and atom names for the protonation states (HID/HIE/HIP, ASH, GLH, LYN),
-     protein chains first (TER between them), then waters
+     protein chains first (TER between them), then waters. The C-terminal OXT PDBFixer adds
+     (deposited models rarely have it) is placed from the crystal C=O and kept fixed; the report
+     lists it with its closest heavy atom
 
 Usage:
   prepare_structure.py <assembly.cif> <out.pdb> [--asu <asu.cif>] [--ph 7.4]
       [--covalent RESNUM:LIGCOMP:NEWNAME:name_map.csv[:prepin]] [--states 41:HID,80:HID,...]
-      [--no-waters] [--report report.txt] [--write-selection sel.pdb | --model model.pdb]
+      [--imine-h SG:trans] [--no-waters] [--report report.txt]
+      [--write-selection sel.pdb | --model model.pdb]
 
   --asu       the asymmetric-unit mmCIF: the source of the covalent link (_struct_conn),
               which assembly files do not carry; also used for the sequence if missing
@@ -41,6 +46,9 @@ Usage:
   --states    protonation states set by hand, by sequence number, in every protein chain
               (HID HIE HIP ASH ASP GLH GLU LYN LYS); they replace the PROPKA/Modeller choice
               (e.g. to match a published system)
+  --imine-h   REF:cis|trans: the imine-like N-H of the covalent residue on this side of REF
+              (prepin name of a heavy atom bonded to the C of C=N), e.g. SG:trans = H anti to the
+              Cys S across C=N (the published nrm_145 start). Default: the less crowded side
 
   --write-selection  write the selected heavy atoms (steps 1-2) and stop: input for an external
               builder; --model  read the built heavy atoms back from that builder
@@ -174,11 +182,13 @@ def _nerf(a, b, c, bond, angle, torsion):
     return c + d2[0] * bc + d2[1] * m + d2[2] * n
 
 
-def custom_residue_hydrogens(prepin, xyz, prev_c=None, env=None, log=print, tag=''):
+def custom_residue_hydrogens(prepin, xyz, prev_c=None, env=None, log=print, tag='', imine_h=None):
     """Hydrogen positions for a prepin residue from its heavy-atom coordinates (xyz: name -> Å),
     by local geometry (sp3/sp2 from the prepin atom type); prev_c is the C of the previous
     residue (for the main-chain N-H). An imine-like N-H (one heavy neighbour, one H) has two
-    in-plane positions: the one farther from env (other atoms, Å) is kept.
+    in-plane positions: the less crowded one is kept (lower soft repulsion, sum of (2.5/d)^12
+    over env, the heavy atoms around, Å, and this residue's other hydrogens), or, with
+    imine_h=(REF, 'cis'|'trans'), the one on that side of REF across the C=N.
     Returns {H name: position}."""
     import numpy as np
     nb = defaultdict(set)
@@ -227,11 +237,25 @@ def custom_residue_hydrogens(prepin, xyz, prev_c=None, env=None, log=print, tag=
                     out[hs[0]], out[hs[1]] = cands
                 else:
                     near = np.array(list(out.values()) + ([] if env is None else list(env)))
-                    dmin = [float(np.min(np.linalg.norm(near - c, axis=1))) for c in cands]
-                    best = int(np.argmax(dmin))
+                    dist = [np.linalg.norm(near - c, axis=1) for c in cands]
+                    dmin = [float(np.min(d_)) for d_ in dist]
+                    crowd = [float(np.sum((2.5 / d_[d_ < 4.0]) ** 12)) for d_ in dist]
+                    # cands[0] is cis to ref[0], cands[1] trans; with imine_h the side is given
+                    if imine_h:
+                        want, side = imine_h
+                        if want not in ref:
+                            raise ValueError(f'{tag} --imine-h {want}: not bonded to {x_name} '
+                                             f'(neighbours: {" ".join(ref)})')
+                        best = int((side == 'cis') != (want == ref[0]))
+                        how = f'--imine-h {want}:{side}'
+                    else:
+                        best = int(np.argmin(crowd))
+                        how = f'less crowded side, repulsion {crowd[best]:.1f} vs {crowd[1 - best]:.1f}'
                     out[hs[0]] = cands[best]
-                    log(f'{tag} {hs[0]} on {atom}: {"cis" if best == 0 else "trans"} to {ref[0]} across '
-                        f'{x_name}={atom} (closest atom {dmin[best]:.2f} Å; other position {dmin[1 - best]:.2f} Å)')
+                    sides = ', '.join(f'{"cis" if (best == 0) == (y_ == ref[0]) else "trans"} to {y_}'
+                                      for y_ in ref)
+                    log(f'{tag} {hs[0]} on {atom}: {sides} across {x_name}={atom} ({how}; closest atom '
+                        f'{dmin[best]:.2f} Å, other position {dmin[1 - best]:.2f} Å)')
             else:     # sp3 rotor: staggered, first H anti to the reference atom
                 for h, t in zip(hs, (180.0, 60.0, -60.0)):
                     out[h] = _nerf(y, x, a, r, 109.5, t)
@@ -397,6 +421,7 @@ def main():
     ap.add_argument('--ph', type=float, default=7.4)
     ap.add_argument('--covalent')
     ap.add_argument('--states', default='')
+    ap.add_argument('--imine-h', help='REF:cis|trans side of the imine-like N-H of the covalent residue')
     ap.add_argument('--no-waters', action='store_true')
     ap.add_argument('--write-selection', help='write the selected heavy atoms (protein + waters, '
                     'sequence numbering) before any building, then stop: input for an external builder')
@@ -405,6 +430,11 @@ def main():
                     'PDBFixer then only checks it')
     ap.add_argument('--report')
     args = ap.parse_args()
+    imine_h = None
+    if args.imine_h:
+        imine_h = tuple(args.imine_h.split(':'))
+        if len(imine_h) != 2 or imine_h[1] not in ('cis', 'trans'):
+            sys.exit(f'--imine-h REF:cis|trans, not {args.imine_h}')
 
     from openmm import unit
     from openmm.app import Modeller, PDBFile
@@ -541,6 +571,20 @@ def main():
     built = frozenset((a.residue.chain.id, a.residue.id, a.name) for a in fixer.topology.atoms()
                       if (a.residue.chain.id, a.residue.id, a.name) not in before
                       and a.element.symbol != 'H' and a.name != 'OXT')
+    # terminal OXT: placed from the crystal C=O (sp2 geometry), then kept fixed like the crystal
+    # atoms; listed with its closest heavy atom, since a short O...O contact is not a tleap error
+    import numpy as np
+    fx_xyz = np.array(fixer.positions.value_in_unit(unit.angstrom))
+    fx_atoms = list(fixer.topology.atoms())
+    for a in fx_atoms:
+        if a.name == 'OXT' and (a.residue.chain.id, a.residue.id, a.name) not in before:
+            others = [b for b in fx_atoms if b.residue != a.residue and b.element.symbol != 'H']
+            dd = np.linalg.norm(fx_xyz[[b.index for b in others]] - fx_xyz[a.index], axis=1)
+            j = int(np.argmin(dd))
+            b = others[j]
+            log(f'C-terminal OXT added chain {a.residue.chain.id} {a.residue.name}{a.residue.id} (PDBFixer, '
+                f'from the C=O; fixed): closest heavy atom {b.residue.chain.id} {b.residue.name}{b.residue.id} '
+                f'{b.name} {dd[j]:.2f} Å')
 
     # waters: symmetry duplicates (assembly files repeat waters on the 2-fold axis) and waters
     # overlapping protein/ligand heavy atoms (e.g. side chains just built) are removed
@@ -622,10 +666,14 @@ def main():
             named = {a.name: np.array(pos0[a.index]) for a in res.atoms() if a.element.symbol != 'H' and a.name != 'OXT'}
             named.update({cov['map'][a['name']]: np.array(a['xyz']) for a in cov_res[ch.id]})
             prev_c = np.array([pos0[a.index] for a in prev.atoms() if a.name == 'C'][0])
+            # environment for the imine-like N-H choice: heavy atoms only. Modeller minimizes the
+            # hydrogens it adds, so their positions change slightly from run to run, and the
+            # relaxation moves them anyway; heavy atoms make the choice reproducible
             env = np.array([pos0[a.index] for a in modeller.topology.atoms()
-                            if a.residue != res and not a.residue.chain.id.startswith('L')])
+                            if a.residue != res and not a.residue.chain.id.startswith('L')
+                            and a.element.symbol != 'H'])
             cov_h[ch.id] = custom_residue_hydrogens(cov['prepin'], named, prev_c, env, log,
-                                                    f'chain {ch.id} {cov["name"]}{res.id}')
+                                                    f'chain {ch.id} {cov["name"]}{res.id}', imine_h)
             missing_h = [n for n, t in cov['prepin']['atoms'].items() if t.upper().startswith('H') and n not in cov_h[ch.id]]
             if missing_h:
                 sys.exit(f'no position for {missing_h}')

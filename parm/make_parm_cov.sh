@@ -33,7 +33,8 @@
 #   parm/tleap/<PDB>, parm/tleap/tleap_solvate_test.in
 #   parm/run_parm.sh                      runs, in order:
 #       PART 2  PARAMETRIZE CUSTOM AMINO ACID   run_antechamber.sh
-#       PART 3  prepin + frcmods copied to parm/tleap
+#       PART 3  prepin + frcmods copied to parm/tleap; parm/frcmod_penalties.sh lists the parmchk2
+#               terms with a high penalty score (borrowed from a different group; also for prebuilt)
 #       PART 1  test solvation -> parm/calc_ions.sh
 #       PART 4  parm/write_build.sh -> tleap build -> <system>_solvated.{lib,prmtop,inpcrd,pdb}
 #
@@ -88,6 +89,8 @@ case "$LIGAND_PARAMS" in
             echo
             echo "# PART 2-3: prebuilt custom amino acid parameters (LIGAND_PARAMS=prebuilt), copied to"
             echo "# parm/tleap by make_parm_cov.sh: $LIGAND_PREPIN $LIGAND_FRCMODS"
+            echo "# parmchk2 terms borrowed from a different group (high penalty score): listed, not fixed"
+            echo "(cd tleap && \"\$amber_md/parm/frcmod_penalties.sh\" $LIGAND_FRCMODS)"
             run_parm_build
         } > "$parm/run_parm.sh"
         chmod +x "$parm/run_parm.sh"
@@ -218,6 +221,8 @@ bash run_antechamber.sh
 # PART 3: copy the custom amino acid files to tleap
 cp $LIGAND_PREPIN $LIGAND_FRCMODS ../tleap/
 cd ..
+# parmchk2 terms borrowed from a different group (high penalty score): listed, not fixed
+(cd tleap && "\$amber_md/parm/frcmod_penalties.sh" $LIGAND_FRCMODS)
 EOF
     run_parm_build
 } > "$parm/run_parm.sh"
