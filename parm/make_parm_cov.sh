@@ -4,6 +4,14 @@
 # and the residue it is bonded to are parametrized together as one custom amino acid, then the
 # solvated system is built.
 #
+# Two ways to get the custom amino acid parameters (LIGAND_PARAMS):
+#   antechamber (default)  parametrize it here, from LIGAND_PDB + LIGAND_MC (below)
+#   prebuilt               load LIGAND_PREPIN + LIGAND_FRCMODS, already in the model directory, as
+#                          they are (e.g. the parameters of a published system); no antechamber
+#                          stage, and the names are not checked against LIGAND_PDB. The PDB must
+#                          name the custom residue and its atoms as the prepin does
+#                          (structure/prepare_structure.py --covalent writes it so).
+#
 # Inputs, prepared by hand in the model directory (README "Input structure"):
 #   PDB          the model structure, with the custom residue (LIGAND_NAME) in place of the
 #                original one (e.g. Cys145)
@@ -64,6 +72,32 @@ parm=${2:-parm}
     die "LIGAND_MODE=$LIGAND_MODE: use parm/make_parm_apo.sh (none) or parm/make_parm_ncov.sh (noncovalent)"
 require_int LIGAND_CHARGE "${LIGAND_CHARGE#-}"
 parm_check_file PDB "$PDB"
+
+# Prebuilt parameters: copy them to parm/tleap and write run_parm.sh without the antechamber part
+case "$LIGAND_PARAMS" in
+    antechamber) ;;
+    prebuilt)
+        for f in $LIGAND_PREPIN $LIGAND_FRCMODS; do
+            parm_check_file "LIGAND_PREPIN/LIGAND_FRCMODS" "$f"
+        done
+        make_stage_dir "$parm/tleap" "$force" || exit 0
+        cp $LIGAND_PREPIN $LIGAND_FRCMODS "$parm/tleap/"
+        parm_write_tleap "$parm"
+        {
+            run_parm_header "$conf"
+            echo
+            echo "# PART 2-3: prebuilt custom amino acid parameters (LIGAND_PARAMS=prebuilt), copied to"
+            echo "# parm/tleap by make_parm_cov.sh: $LIGAND_PREPIN $LIGAND_FRCMODS"
+            run_parm_build
+        } > "$parm/run_parm.sh"
+        chmod +x "$parm/run_parm.sh"
+        echo "parm stage written to $parm (covalent $LIGAND_NAME, prebuilt $LIGAND_PREPIN + $LIGAND_FRCMODS: test solvation + build); run: $parm/run_parm.sh"
+        exit 0
+        ;;
+    *)
+        die "LIGAND_PARAMS must be antechamber or prebuilt: $LIGAND_PARAMS"
+        ;;
+esac
 parm_check_file LIGAND_PDB "$LIGAND_PDB"
 
 lig=$LIGAND_NAME

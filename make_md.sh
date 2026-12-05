@@ -13,7 +13,8 @@
 #   parm/run_parm.sh -> prep/run_prep.sh -> prep/prod/1/run_prod.sh (or sbatch run_prod.slurm)
 #
 # Ligand systems: the parm stage also needs the ligand files in the model folder (LIGAND_PDB;
-# covalent: also LIGAND_MC). They are copied from the folder of structure.pdb when they are there
+# covalent: also LIGAND_MC; covalent with LIGAND_PARAMS=prebuilt: LIGAND_PREPIN + LIGAND_FRCMODS
+# instead). They are copied from the folder of structure.pdb when they are there
 # (a file already in the model folder is kept). Otherwise the parm script stops with what is
 # needed: copy them into the model folder and run this script again (existing stages are kept).
 #
@@ -60,8 +61,13 @@ bash "$here/make_filetree.sh" "$pdb" "$model"
 
 # Ligand files next to the pdb -> model folder (never overwritten)
 ligand_files=()
-[[ $LIGAND_MODE != none ]] && ligand_files+=("$LIGAND_PDB")
-[[ $LIGAND_MODE == covalent ]] && ligand_files+=("$LIGAND_MC")
+if [[ $LIGAND_MODE == covalent && $LIGAND_PARAMS == prebuilt ]]; then
+    # shellcheck disable=SC2206
+    ligand_files+=("$LIGAND_PREPIN" $LIGAND_FRCMODS)
+else
+    [[ $LIGAND_MODE != none ]] && ligand_files+=("$LIGAND_PDB")
+    [[ $LIGAND_MODE == covalent ]] && ligand_files+=("$LIGAND_MC")
+fi
 pdb_dir=$(dirname "$pdb")
 for f in "${ligand_files[@]}"; do
     if [[ -f $pdb_dir/$f && ! -e $model/$f ]]; then
