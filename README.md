@@ -71,7 +71,7 @@ amber_md/ (this repository)
 │   ├── make_heat.sh
 │   ├── make_equil.sh
 │   ├── make_prod.sh       # production: makes only one replica first (prod/1); additional replicas can be copied (cp -r 1 2)
-│   └── run_gamd_test.sh   # GaMD test (separate workflow, later)
+│   └── run_gamd_test.sh   # GaMD test (separate workflow, later; see gamd/)
 ├── structure/             # step 1: mmCIF -> prepared pdb, and the covalent custom residue (Python)
 │   ├── prepare_structure.py          # mmCIF -> pdb: altlocs, selection, missing atoms, protonation (PROPKA),
 │   │                                 #   hydrogens, covalent residue renamed to its prepin, tleap-ready
@@ -80,7 +80,14 @@ amber_md/ (this repository)
 │   ├── build_capped.py               # ACE/NME-capped custom residue with hydrogens (RDKit), for make_parm_cov.sh
 │   └── compare_prepin.py             # compare two prepins (types, charges); writes the mmCIF -> prepin name map
 ├── openmm/
-│   └── run_md_openmm.py   # the same protocol (min -> heat -> equil -> prod) with OpenMM instead of pmemd.cuda
+│   ├── run_md_openmm.py   # the same protocol (min -> heat -> equil -> prod) with OpenMM instead of pmemd.cuda
+│   └── ...                # earlier OpenMM scripts: metadynamics (metadynamics*.py, openmm_metad.py, run_mtd.py),
+│                          #   5N84_md_min_equil.py, OpenMM_Protein+Ligand.ipynb (not yet refactored)
+├── gamd/                  # Gaussian accelerated MD (alanine dipeptide example; separate workflow, not yet refactored)
+│   ├── simulation/        # md.in, gamd-restart.in, run-{equil,prod}.{sh,pbs}, Ala.parm7
+│   └── analysis/          # PyReweighting-1D/2D.py and the 1D/2D PMF and anharmonicity scripts (paths hard-coded to ~/GaMD)
+├── water_analysis/        # planned: GIST with cpptraj (README)
+├── nmr/                   # planned: small molecules with NOE restraints (README)
 ├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh)
 └── legacy/                # the scripts this refactoring replaced (see legacy/README.md)
 ```
