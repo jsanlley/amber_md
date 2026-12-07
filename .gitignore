@@ -31,3 +31,8 @@ NEWPDB.PDB
 
 # separate repo / superseded scripts
 make_md_scripts/
+
+# Docs: only README files are published; workflow docs (CLAUDE.md, LOG.md,
+# CHANGELOG.md, HANDOFF.md, NOTES.md, ...) stay local (workspace CLAUDE.md §8)
+*.md
+!*README.md
