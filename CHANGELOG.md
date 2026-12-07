@@ -4,14 +4,17 @@ Running log of the refactor (filetree → parm → prep → prod generators).
 Plan: one config-driven bash generator per stage; reproduce the legacy output first (golden-file diffs), then fix the protocol in separate commits.
 
 ## Status
-- Refactor M0-M7 complete (M5.4 committed as 0985a56); later sessions below. Current (2026-12-07): VMD files, VMD-M1, VMD-M2 and VMD-M2b done (uncommitted until Javier commits); next VMD-M3 (run_equil.sh / run_prod.sh / sync_cluster.sh pull call viz/make_vmd.sh; golden check).
+- Refactor M0-M7 complete (M5.4 committed as 0985a56); later sessions below. Current (2026-12-07): production segments run as separate SLURM jobs, chained per replica — **committed and pushed as `228d013`** (this session's entry below; only the corrections to this Status line and to the `irest`/`ntx` open decision came after that commit). VMD files, VMD-M1, VMD-M2 and VMD-M2b are **committed** (`ed2c98d`, `7b6af35`) — the earlier "uncommitted until Javier commits" here was stale. Next: VMD-M3 (run_equil.sh / run_prod.sh / sync_cluster.sh pull call viz/make_vmd.sh; golden check).
 
 ## Open decisions
 - M6 protocol fixes (each discussed before changing):
   - Restrained heat/equil masks using `&` across ranges that don't overlap (selects 0 atoms).
   - Equilibration length: 250 vs 500 ps.
   - `TIP3PBOX` with OPC in `run_parm_dimer.sh`.
-  - `irest`/`ntx` for continued production segments.
+  - ~~`irest`/`ntx` for continued production segments.~~ **Settled 2026-12-07** (entry below):
+    `irest=1, ntx=5`, so a segment continues the previous one's coordinates, velocities *and*
+    clock and a replica's segments form one continuous trajectory. See README "Replicas and
+    segments".
   - Ion counts from `../calculate_salt.py`.
 
 
