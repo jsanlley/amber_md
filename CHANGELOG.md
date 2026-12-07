@@ -17,6 +17,87 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
 
 ## Log
 
+### 2026-12-07: production segments as separate SLURM jobs, chained per replica
+
+**Why.** The generators treated segments as lines in one run script: `make_prod.sh` wrote all
+`PROD_SEGMENTS` chained `pmemd.cuda` calls into both `run_prod.sh` and `run_prod.slurm`, with the
+ones past `PROD_ACTIVE_SEGMENTS` commented out, and `submit_prod.sh` submitted one job per
+*replica*. That is right on a workstation, where there is no wallclock, but on a cluster it means
+`PROD_ACTIVE_SEGMENTS=4` asks one job to run 4 × `PROD_NS`: at 250 ns a segment, ~1 µs and far past
+any wall. There was no way to express "one replica = a chain of jobs". The README did not mention
+segments at all.
+
+Javier's model, which this implements: **replicas are independent and parallel** (sampling breadth
+and a variance estimate, diverging through `ig = -1`), **segments are sequential within a replica**
+(one continuous trajectory, cut up only to fit a wallclock and to extend to longer timescales). The
+intended baseline for his MD generally is 4 × 250 ns in triplicate.
+
+**Changed.**
+- `prep/make_prod.sh`: new `prod_slurm_segments` and `prod_slurm_process`, used for
+  `run_prod.slurm` in place of `prod_lines`/`process_lines`. The SLURM script now runs **one
+  segment per job**, selected by its first argument (`seg=${1:-1}`) through a generated `case` whose
+  branches are the existing `pmemd_line` output, so the restart chain is still produced by one
+  helper rather than written twice. Unknown segment numbers exit 2 naming the valid range.
+  `run_prod.sh` (local) is unchanged: all active segments chained in one script.
+- `prep/make_prod.sh`: processing split. Every cluster segment writes its own
+  `dat/<system>_prod<N>_{temp,press,dens,energy}.dat` from its mdout, so a chain can be judged
+  after its first segment instead of only after the last; the final segment of the chain
+  (`seg -eq PROD_ACTIVE_SEGMENTS`) additionally runs `process_prod.cpptraj` for the full-trajectory
+  pass (concatenation, RMSD, RMSF, dry pdbs). Filenames are the ones `analyze_md.py` already
+  expects, so plotting needed no change. *Deviation from the plan as discussed:* this needed no new
+  `process_prod_seg.cpptraj` and no cpptraj `$SEG` variable — the segment number is a shell
+  variable in a heredoc, which keeps the existing `<system>_prodN_*.dat` names (a cpptraj `$SEG`
+  would have forced `$SEG`-suffixed names, since `$SEG_temp` parses as one variable).
+- `make_cluster.sh`: `submit_prod.sh` builds the chain. Per replica it submits segments
+  1..`PROD_ACTIVE_SEGMENTS` with `sbatch --parsable`, each but the first carrying
+  `--dependency=afterok:<previous job>`; job names are `<SCHED_JOB_NAME>_rep<N>_seg<S>`. New
+  `--from <segment>` resumes a chain that stopped. `--parsable` output is trimmed at `;` (it can
+  print `jobid;cluster`). Replicas get no dependency on each other, so they still run in parallel.
+- `README.md`: new "Replicas and segments" section stating the distinction, the per-path table
+  (local vs cluster), what `afterok` does to a failed chain, how to extend with
+  `PROD_ACTIVE_SEGMENTS` + `--from`, and the benchmark-before-a-full-matrix step. Tree entries for
+  `make_prod.sh`, `prod/` and `submit_prod.sh` updated; workflow step 6 points at the new section.
+
+**No config keys added.** The chain length is `PROD_ACTIVE_SEGMENTS`, which already governed the
+span of `process_prod.cpptraj`, so "segments intended to run" has one meaning everywhere.
+`SCHED_WALLTIME` already existed for the per-segment wall.
+
+**Checked (scratch copy of the mpro_nirm_wt_7VH8_4WI model, `PROD_ACTIVE_SEGMENTS=4`; nothing in
+any project touched).**
+- `bash -n` on both generators and on every generated script.
+- Generated `run_prod.slurm`: 4 case branches, restart chain `equil.rst → prod1.rst → prod2.rst →
+  prod3.rst` as intended, each segment writing its own `.nc`/`.rst`/`.info`.
+- `run_prod.slurm 7` → `segment 7 is not in 1-4: regenerate with a larger PROD_SEGMENTS`, exit 2.
+- `submit_prod.sh` dry-run against a stub `sbatch` on PATH (three replicas): each replica's segment
+  1 has no dependency; segments 2-4 depend on the preceding segment **of the same replica**; no
+  cross-replica dependency; 12 distinct job names.
+- `./submit_prod.sh 2 3` submits only those replicas; `--from 3 1` submits replica 1 segments 3-4
+  with 4 depending on 3; `--from 0`, `--from 9`, `--from x` and a bare `--from` are all rejected.
+- The per-segment thermo block run for real under `cpptraj` (an existing equilibration mdout stood
+  in for `prod1.mdout`): all four `.dat` files written, `prod1[TEMP]` etc. resolving correctly,
+  header `#Time prod1_TEMP`.
+- Local `run_prod.sh` still carries 4 chained `pmemd.cuda` lines and one end-of-run processing call.
+
+**Decided (Javier), and applied.**
+- `config/defaults.conf`: `PROD_ACTIVE_SEGMENTS` **1 → 4**, making 4 × `PROD_NS` (1 µs at 250 ns)
+  per replica the baseline for every system generated from now on, not a per-project override. The
+  key's comment now states the baseline, the triplicate convention and the local-vs-cluster
+  difference. Consequence to be aware of: a *local* `run_prod.sh` now chains four segments in one
+  script, i.e. 1 µs serially on the workstation, where before it ran one.
+- **Frame density kept as it was**: `PROD_WRITE_PS=100` (2,500 frames a segment) and
+  `PROD_PROCESS_STRIDE=10` (250 kept, so 1,000 frames per 1 µs replica, 3,000 per system). Raised
+  because `ntwx` cannot be revisited once the jobs have run, and 100 ps smooths side-chain and
+  H-bond dynamics; the raw `.nc` keeps all 2,500 per segment on the cluster, so the *stride* stays
+  recoverable even though `ntwx` does not. Kept at Javier's decision.
+- Checked after the default change: an **unedited** config now generates 4 active segments,
+  `submit_prod.sh` with `segments=4`, the full-trajectory pass triggering at `seg -eq 4`,
+  `process_prod.cpptraj` spanning all four, and `prod.mdin` unchanged at `ntwx=50000` (100 ps).
+  No per-system override is needed for the baseline any more.
+
+**Noticed, not changed:** the Status line above says the VMD work is "uncommitted until Javier
+commits", but the worktree is clean and `ed2c98d viz: black background, 500px view` is in history —
+the line is stale.
+
 ### 2026-12-02: M0 housekeeping
 - Moved the legacy scripts into the new layout (`parm/`, `prep/`, `prod/old_cpptraj_scripts/`, `old_md_scripts/0-parm/old_protein*`). All moves were checked byte-identical against HEAD.
 - `old_md_scripts/README.md` → `old_md_scripts/CLAUDE_NOTES.md` (minor edits).

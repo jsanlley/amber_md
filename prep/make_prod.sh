@@ -9,9 +9,15 @@
 # enabled when the simulation is extended (README "Production").
 #
 #   prod.mdin        production input, shared by all segments
-#   run_prod.sh      local run
-#   run_prod.slurm   SLURM run (Delta; header from the SCHED_* config values)
-#   process_prod.cpptraj   run at the end of both run scripts:
+#   run_prod.sh      local run: the chained lines of all segments in one script (no wallclock)
+#   run_prod.slurm   SLURM run (Delta; header from the SCHED_* config values): ONE segment per
+#                    job, chosen by the job's first argument, because a chain of PROD_NS segments
+#                    does not fit a cluster wallclock in one job. submit_prod.sh chains segments
+#                    1..PROD_ACTIVE_SEGMENTS of a replica with --dependency=afterok. Replicas are
+#                    independent (parallel, different Langevin seeds: ig = -1); the segments of
+#                    one replica are sequential and form a single continuous trajectory.
+#   process_prod.cpptraj   run at the end of the local run script, and on the cluster after the
+#       last segment of the chain (each cluster segment writes its own thermo series first):
 #       dat/<system>_prodN_{temp,press,dens,energy}.dat   thermo series per segment (replica folder)
 #       and in model/processed/prod (PROCESSED/prod), from every PROD_PROCESS_STRIDE-th frame of
 #       the active segments, autoimaged and fitted on FIT_MASK to the first frame, per replica
@@ -160,6 +166,54 @@ process_lines() {
     echo "{ echo \"set REP = \$rep\"; cat process_prod.cpptraj; } | cpptraj"
 }
 
+# prod_slurm_segments: the SLURM script runs ONE segment per job, chosen by the job's first
+# argument, because a chain of PROD_NS segments does not fit a cluster wallclock in one job.
+# submit_prod.sh chains segments 1..PROD_ACTIVE_SEGMENTS of a replica with --dependency=afterok,
+# so each job continues the previous segment's coordinates, velocities and clock (irest=1) and the
+# segments of one replica form a single continuous trajectory. The local run_prod.sh keeps the
+# chained lines of all segments in one script instead, where there is no wallclock.
+prod_slurm_segments() {
+    local i prev=../../equil/equil
+    echo "# One production segment per job: the segment number is the first argument (default 1)."
+    echo "# Segment 1 continues equilibration; segment i continues segment i-1 (irest=1, ntx=5:"
+    echo "# coordinates, velocities and clock), so the segments of a replica are one trajectory."
+    echo "seg=\${1:-1}"
+    echo
+    echo "case \$seg in"
+    for ((i = 1; i <= PROD_SEGMENTS; i++)); do
+        echo "    $i) $(pmemd_line prod.mdin "prod$i" "$prev" 1) ;;"
+        prev=prod$i
+    done
+    echo "    *) echo \"segment \$seg is not in 1-$PROD_SEGMENTS: regenerate with a larger PROD_SEGMENTS\" >&2; exit 2 ;;"
+    echo "esac"
+}
+
+# prod_slurm_process: after every segment, that segment's thermodynamic series, so a chain can be
+# checked after its first segment instead of only after the last; after the final segment of the
+# chain, the full-trajectory pass of process_prod.cpptraj (concatenation, RMSD, RMSF, dry pdbs)
+# over the PROD_ACTIVE_SEGMENTS segments it is written for.
+prod_slurm_process() {
+    local s=$SYSTEM_NAME
+    echo
+    echo "# This segment's temperature, pressure, density and energies (mdout -> dat/)"
+    echo "mkdir -p dat"
+    echo "cpptraj << CPPTRAJ"
+    echo "readdata ${s}_prod\${seg}.mdout name prod\$seg"
+    echo "writedata dat/${s}_prod\${seg}_temp.dat prod\$seg[TEMP]"
+    echo "writedata dat/${s}_prod\${seg}_press.dat prod\$seg[PRESS]"
+    echo "writedata dat/${s}_prod\${seg}_dens.dat prod\$seg[Density]"
+    echo "writedata dat/${s}_prod\${seg}_energy.dat prod\$seg[Etot] prod\$seg[EPtot]"
+    echo "CPPTRAJ"
+    echo
+    echo "# The last segment of the chain also processes the whole trajectory (replica number ="
+    echo "# folder name), over the $PROD_ACTIVE_SEGMENTS segments process_prod.cpptraj was written for"
+    echo "if [[ \$seg -eq $PROD_ACTIVE_SEGMENTS ]]; then"
+    processed_dirs prod | sed 's/^/    /'
+    echo "    rep=\$(basename \"\$PWD\")"
+    echo "    { echo \"set REP = \$rep\"; cat process_prod.cpptraj; } | cpptraj"
+    echo "fi"
+}
+
 # Local run script
 {
     echo "#!/bin/bash"
@@ -202,9 +256,10 @@ $SLURM_ENV_SETUP
 set -euo pipefail
 
 EOF
-    prod_lines
-    process_lines
+    prod_slurm_segments
+    prod_slurm_process
 } > "$out/run_prod.slurm"
 
 echo "production inputs written to $out (segments 1-$PROD_SEGMENTS, $PROD_ACTIVE_SEGMENTS enabled)"
+echo "  run_prod.slurm runs one segment per job; submit_prod.sh chains 1-$PROD_ACTIVE_SEGMENTS per replica"
 echo "for more replicas, copy it: cp -r $out <replica dir>"

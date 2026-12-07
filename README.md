@@ -71,7 +71,9 @@ amber_md/ (this repository)
 │   ├── make_min.sh
 │   ├── make_heat.sh
 │   ├── make_equil.sh
-│   ├── make_prod.sh       # production: makes only one replica first (prod/1); additional replicas can be copied (cp -r 1 2)
+│   ├── make_prod.sh       # production: makes only one replica first (prod/1); additional replicas can be copied (cp -r 1 2).
+│   │                      #   Local run script: all active segments chained. SLURM script: one segment per job
+│   │                      #   (see "Replicas and segments")
 │   └── run_gamd_test.sh   # GaMD test (separate workflow, later; see gamd/)
 ├── structure/             # step 1: mmCIF -> prepared pdb, and the covalent custom residue (Python)
 │   ├── prepare_structure.py          # mmCIF -> pdb: altlocs, selection, missing atoms, protonation (PROPKA),
@@ -116,9 +118,11 @@ md/ # model folder (default name; or model_dir): the structure you are working o
 │   ├── min/               # min1-5, <system>_minimized.pdb, dat/, plots/
 │   ├── heat/              # rheat + heat, <system>_heated.pdb, aligned trajectory, dat/, plots/
 │   ├── equil/             # requil + equil, dat/, plots/ (trajectory products in processed/equil/)
-│   └── prod/ # MD replicas
-│       ├── submit_prod.sh # on the cluster: one SLURM job per replica folder (or ./submit_prod.sh 2 3)
-│       └── 1/             # run_prod.sh (local), run_prod.slurm (HPC), dat/, plots/ (trajectory products in processed/prod/)
+│   └── prod/ # MD replicas (independent, parallel), each a chain of segments (sequential)
+│       ├── submit_prod.sh # on the cluster: one SLURM job per segment, chained per replica with
+│       │                  # --dependency=afterok (./submit_prod.sh 2 3, --from 3 1 to resume)
+│       └── 1/             # run_prod.sh (local, all segments in one script), run_prod.slurm (HPC,
+│                          # one segment per job), dat/, plots/ (trajectory products in processed/prod/)
 │                          # more replicas: cp -r 1 2
 └── processed/ # processed trajectories, one folder per stage (written by process_equil/process_prod)
     ├── <system>_dry.prmtop          # topology of the dry files (water and ions removed, ligand kept), shared by equil/ and prod/
@@ -170,9 +174,52 @@ For a given biological structure, the parameters include:
 6. Run the production simulations, locally (`prep/prod/1/run_prod.sh`) or on an HPC cluster with SLURM (e.g. Delta), and obtain benchmark values. Make more replicas first by copying the first one (`cp -r 1 2` in `prep/prod`). On a cluster:
    - set `CLUSTER_HOST` (ssh destination) and `CLUSTER_DIR` (base directory there) in the system config, not in `config/defaults.conf` (it is public), then regenerate with `make_md.sh --force`;
    - `./sync_cluster.sh push` (model folder) copies only what production needs (solvated prmtop, equilibration restart, the replica inputs) to `<CLUSTER_DIR>/<project>/<model directory>/md`;
-   - on the cluster: `cd` there, then `cd prep/prod && ./submit_prod.sh`;
+   - on the cluster: `cd` there, then `cd prep/prod && ./submit_prod.sh` (one job per segment, the segments of each replica chained; see "Replicas and segments" below);
    - back on the workstation: `./sync_cluster.sh pull` brings back `processed/` and the production logs (the raw `.nc` stay on the cluster) and plots them.
 7. Check the processed trajectories. Each run script ends with its processing (`process_<stage>.cpptraj`) and plots (`analyze_md.py`): equilibration into `processed/equil/` (visualization, quick inspection), each production replica into `processed/prod/` (visualization and subsequent analysis), with the RMSD and RMSF in `rmsd/` and `rmsf/` (layout above).
+
+### Replicas and segments
+
+Two different things, and they are not interchangeable:
+
+- **Replicas** (`prep/prod/1`, `2`, `3`, ...) are **independent and parallel**. They all start from
+  the same `prep/equil/<system>_equil.rst`, coordinates and velocities alike, and diverge only
+  because `prod.mdin` leaves `ig` unset: AMBER's default is `ig = -1`, so every job seeds its
+  Langevin thermostat from the wallclock (`Note: ig = -1. Setting random seed to ...` in the mdout)
+  and the trajectories decorrelate within picoseconds. Replicas are what widens conformational
+  sampling at a given timescale, and what gives a variance estimate across runs. Make them by
+  copying the first one: `cp -r 1 2`.
+- **Segments** (`prod1`, `prod2`, ... of `PROD_NS` ns each) are **sequential within one replica**.
+  Segment 1 continues equilibration; segment i continues segment i-1 with `irest=1, ntx=5`
+  (coordinates, velocities *and* clock), so the segments of a replica are one continuous
+  trajectory, not separate runs. Segmentation exists to fit a cluster wallclock and to extend a
+  replica to longer timescales; it is a bookkeeping device, not a sampling choice.
+
+So `PROD_SEGMENTS=4`, `PROD_ACTIVE_SEGMENTS=4`, `PROD_NS=250` with three replicas means 1 µs per
+replica and 3 µs per system, as 12 jobs.
+
+How each run path handles it:
+
+| | local `run_prod.sh` | cluster `run_prod.slurm` |
+|---|---|---|
+| segments | all active ones chained in one script (no wallclock) | **one segment per job**, chosen by the script's first argument |
+| submission | `./run_prod.sh` | `submit_prod.sh` chains segments 1..`PROD_ACTIVE_SEGMENTS` per replica with `--dependency=afterok` |
+| processing | `process_prod.cpptraj` at the end | each segment writes its own thermo series to `dat/`; the last segment of the chain also runs `process_prod.cpptraj` over the whole trajectory |
+
+`--dependency=afterok` means segment S+1 is queued immediately but starts only once S has finished
+successfully. A segment that fails stops its own chain and leaves the other replicas running, which
+is the intended behaviour: continuing from a failed segment's restart would be worse than stopping.
+To resume a chain that stopped, `./submit_prod.sh --from <segment> <replica>`.
+
+Segments past `PROD_ACTIVE_SEGMENTS` are written but not run: in the local script they are
+commented out, and `submit_prod.sh` does not submit them. To extend a replica, raise
+`PROD_ACTIVE_SEGMENTS`, regenerate with `make_md.sh --force`, and submit the new segments with
+`--from`. Raising it also widens the span of `process_prod.cpptraj`, so the full-trajectory
+products cover every segment.
+
+Before committing a full matrix of jobs, benchmark one: submit the largest system's replica 1
+segment 1 alone and read `ns/day` from its `.info` file (rewritten every `ntpr`; the mdout reports
+timing only at the end). Required wallclock is `PROD_NS / (ns/day) * 24` h, set by `SCHED_WALLTIME`.
 
 ### Visualization in VMD
 `viz/make_vmd.sh <system.conf> <equil|prod> [md_dir]` (from the model directory) writes `md/processed/vmd/<system>_<stage>.vmd`; `viz/make_vmd_project.sh [--max-depth N] <project_dir> <equil|prod>` writes `<project>/vmd/<project>_<stage>.vmd` with every model of the project (configs found under the project down to `--max-depth`, default 3, links followed; configs at the project's top level are skipped quietly; models with nothing processed, or no trajectories for the stage, are listed and skipped). Open them with `vmd -e <file>` (`module load vmd/1.9.4a57`).

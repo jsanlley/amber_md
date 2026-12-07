@@ -16,9 +16,13 @@
 #              and prep/prod/ without the raw trajectories (*.nc stay on the cluster): mdout,
 #              info, restart, dat/ and the job logs; then plot them locally (analyze_md.py; the
 #              cluster jobs do not plot)
-#   prep/prod/submit_prod.sh [N ...]   (run on the cluster, from prep/prod)
+#   prep/prod/submit_prod.sh [--from S] [N ...]   (run on the cluster, from prep/prod)
 #       sbatch run_prod.slurm in every numbered replica folder (or only N ...), one job per
-#       replica, named <SCHED_JOB_NAME>_rep<N>
+#       SEGMENT, named <SCHED_JOB_NAME>_rep<N>_seg<S>. The segments of a replica are chained
+#       with --dependency=afterok, so segment S+1 starts only when S has finished successfully
+#       and continues its coordinates, velocities and clock: one continuous trajectory per
+#       replica, in jobs that each fit the wallclock. Replicas are independent and run in
+#       parallel. --from S resumes a chain that stopped, from segment S.
 #
 # rsync never deletes (no --delete): push keeps what is already on the cluster, pull keeps the
 # local files. run_prod.slurm reads and writes by relative paths, so the copy runs unchanged.
@@ -120,15 +124,33 @@ mkdir -p prep/prod
     echo
     source_guard
     echo
-    echo "# Submit one SLURM job per production replica: run_prod.slurm in every numbered folder"
-    echo "# here (1, 2, ...), or only in the ones given: ./submit_prod.sh 2 3"
+    echo "# Submit one SLURM job per production SEGMENT: run_prod.slurm in every numbered replica"
+    echo "# folder here (1, 2, ...), or only in the ones given. The segments of a replica are"
+    echo "# chained with --dependency=afterok, so segment S+1 starts only when S finished"
+    echo "# successfully and continues its coordinates, velocities and clock: one continuous"
+    echo "# trajectory per replica, in jobs that each fit the wallclock. Replicas are independent"
+    echo "# of each other (different Langevin seeds, ig = -1) and run in parallel."
+    echo "#   ./submit_prod.sh              every replica folder, segments 1-SEGMENTS"
+    echo "#   ./submit_prod.sh 2 3          only replicas 2 and 3"
+    echo "#   ./submit_prod.sh --from 3 1   replica 1, segments 3-SEGMENTS (resume a stopped chain)"
     echo "# Make replicas first by copying the first one: cp -r 1 2"
     echo
     echo "set -euo pipefail"
     echo "cd \"\$(dirname \"\$0\")\""
     echo
     echo "job_name='$SCHED_JOB_NAME'"
+    echo "segments=$PROD_ACTIVE_SEGMENTS      # chain length per replica (PROD_ACTIVE_SEGMENTS)"
     cat << 'EOF'
+
+from=1
+if [[ ${1:-} == --from ]]; then
+    [[ $# -ge 2 ]] || { echo "--from needs a segment number" >&2; exit 2; }
+    from=$2
+    shift 2
+fi
+[[ $from =~ ^[0-9]+$ && $from -ge 1 && $from -le $segments ]] ||
+    { echo "--from must be a segment number in 1-$segments" >&2; exit 2; }
+
 if [[ $# -gt 0 ]]; then
     reps=("$@")
 else
@@ -139,7 +161,14 @@ fi
 
 for rep in "${reps[@]}"; do
     [[ -f $rep/run_prod.slurm ]] || { echo "no $rep/run_prod.slurm" >&2; exit 2; }
-    echo "replica $rep: $(cd "$rep" && sbatch -J "${job_name}_rep$rep" run_prod.slurm)"
+    dep=''
+    for ((seg = from; seg <= segments; seg++)); do
+        args=(--parsable -J "${job_name}_rep${rep}_seg${seg}")
+        [[ -n $dep ]] && args+=(--dependency=afterok:"$dep")
+        dep=$(cd "$rep" && sbatch "${args[@]}" run_prod.slurm "$seg")
+        dep=${dep%%;*}      # --parsable prints 'jobid' or 'jobid;cluster'
+        echo "replica $rep segment $seg: job $dep"
+    done
 done
 EOF
 } > prep/prod/submit_prod.sh
