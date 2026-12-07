@@ -57,7 +57,7 @@ amber_md/ (this repository)
 ├── config/
 │   ├── defaults.conf      # protocol defaults (force fields, lengths, masks, run environment)
 │   └── example.conf       # documented per-system configuration template
-├── lib/                   # shared bash helpers (configuration loading, tleap pieces, cpptraj processing)
+├── lib/                   # shared bash helpers (configuration loading, tleap pieces, cpptraj processing, VMD files)
 ├── parm/
 │   ├── make_parm_apo.sh   # no ligand
 │   ├── make_parm_ncov.sh  # noncovalent ligand (antechamber -> .lib)
@@ -93,8 +93,11 @@ amber_md/ (this repository)
 ├── water_analysis/        # planned: GIST with cpptraj (README)
 ├── nmr/                   # planned: small molecules with NOE restraints (README)
 ├── viz/
-│   └── view_processed.ipynb  # generic notebook: views and plots of processed/ trajectory outputs
-├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh)
+│   ├── view_processed.ipynb  # generic notebook: views and plots of processed/ trajectory outputs
+│   ├── make_vmd.sh        # VMD file for one model and stage (equil, prod: one molecule per replica)
+│   └── make_vmd_project.sh  # VMD file for every model of a project (one color per model)
+├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh);
+│                          #   vmd_covalent_ss.sh (VMD file of a covalent system into a test folder)
 └── legacy/                # the scripts this refactoring replaced (see legacy/README.md)
 ```
 Planned: `make_prep_openmm.sh` (input files for OpenMM).
@@ -125,13 +128,14 @@ md/ # model folder (default name; or model_dir): the structure you are working o
     │   ├── pdb/           # <system>_equilibrated{,_dry}.pdb (last frame)
     │   ├── rmsd/          # dat/<system>_equil_rmsd.dat (heavy-atom RMSD), plots/
     │   └── rmsf/          # dat/<system>_equil_rmsf.dat (backbone RMSF by residue), plots/
-    └── prod/              # production replicas, for visualization and subsequent analysis
-        ├── trajectories/  # <system>_rep<N>_prod_aligned{,_dry}.nc: autoimaged, fitted to the first frame,
-        │                  # every PROD_PROCESS_STRIDE-th (10) frame
-        ├── pdb/           # <system>_rep<N>_prod_{first,last,average}_dry.pdb,
-        │                  # <system>_rep<N>_prod_every100_dry.pdb (multi-model, PDB_FRAME_STRIDE)
-        ├── rmsd/          # dat/<system>_rep<N>_prod_rmsd.dat (heavy-atom RMSD), plots/
-        └── rmsf/          # dat/<system>_rep<N>_prod_rmsf.dat (backbone RMSF by residue), plots/
+    ├── prod/              # production replicas, for visualization and subsequent analysis
+    │   ├── trajectories/  # <system>_rep<N>_prod_aligned{,_dry}.nc: autoimaged, fitted to the first frame,
+    │   │                  # every PROD_PROCESS_STRIDE-th (10) frame
+    │   ├── pdb/           # <system>_rep<N>_prod_{first,last,average}_dry.pdb,
+    │   │                  # <system>_rep<N>_prod_every100_dry.pdb (multi-model, PDB_FRAME_STRIDE)
+    │   ├── rmsd/          # dat/<system>_rep<N>_prod_rmsd.dat (heavy-atom RMSD), plots/
+    │   └── rmsf/          # dat/<system>_rep<N>_prod_rmsf.dat (backbone RMSF by residue), plots/
+    └── vmd/               # <system>_{equil,prod}.vmd: VMD files (viz/make_vmd.sh; see "Visualization in VMD")
 ```
 Each stage reads the files it needs in place, by relative path (the topology from `parm/tleap`, the starting structure from the previous stage); nothing is copied between stages.
 
@@ -169,6 +173,13 @@ For a given biological structure, the parameters include:
    - on the cluster: `cd` there, then `cd prep/prod && ./submit_prod.sh`;
    - back on the workstation: `./sync_cluster.sh pull` brings back `processed/` and the production logs (the raw `.nc` stay on the cluster) and plots them.
 7. Check the processed trajectories. Each run script ends with its processing (`process_<stage>.cpptraj`) and plots (`analyze_md.py`): equilibration into `processed/equil/` (visualization, quick inspection), each production replica into `processed/prod/` (visualization and subsequent analysis), with the RMSD and RMSF in `rmsd/` and `rmsf/` (layout above).
+
+### Visualization in VMD
+`viz/make_vmd.sh <system.conf> <equil|prod> [md_dir]` (from the model directory) writes `md/processed/vmd/<system>_<stage>.vmd`; `viz/make_vmd_project.sh [--max-depth N] <project_dir> <equil|prod>` writes `<project>/vmd/<project>_<stage>.vmd` with every model of the project (configs found under the project down to `--max-depth`, default 3, links followed; configs at the project's top level are skipped quietly; models with nothing processed, or no trajectories for the stage, are listed and skipped). Open them with `vmd -e <file>` (`module load vmd/1.9.4a57`).
+- Loaded: the dry topology and the dry aligned trajectories, one molecule per replica (prod) or per model (equil).
+- Drawn (style of the earlier saved sessions): protein as NewCartoon in material JSH, one color per replica (single model) or per model (project; `VIZ_COLORS`); the ligand (`resname LIGAND_NAME`) as licorice; the residues in `VIZ_RESIDUES` (e.g. `'41 145 166'`, resids as in the dry prmtop) as licorice.
+- Paths: each file sets `here` to its own folder (full path) and loads its files relative to it. `vmd -e` runs the file line by line, so the file cannot find its own location. After moving a folder, regenerate the file or edit its `set here` line.
+- Covalent systems: VMD's Stride fails on a residue with too many atoms (e.g. NRM, cysteine + nirmatrelvir, 78 atoms), and the whole molecule then has no secondary structure. Each molecule's secondary structure is therefore computed on a temporary copy with the covalent residue cut to its cysteine atoms (`amber_md_covalent_ss` in `lib/vmd.sh`; frame 0, not recalculated per frame).
 
 Clustering (MDANCE), network analysis (WISP) and pocket volumes are separate analyses of the processed trajectories, planned in `ANALYSIS_README.md`.
 
