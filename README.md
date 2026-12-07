@@ -81,7 +81,8 @@ amber_md/ (this repository)
 │   ├── build_capped.py               # ACE/NME-capped custom residue with hydrogens (RDKit), for make_parm_cov.sh
 │   │                                 #   (--sdf: the same molecule for the protonation check)
 │   ├── check_protonation_schrodinger.py  # LigPrep/Epik protonation states of the capped residue at the pH
-│   └── compare_prepin.py             # compare two prepins (types, charges); writes the mmCIF -> prepin name map
+│   ├── compare_prepin.py             # compare two prepins (types, charges); writes the mmCIF -> prepin name map
+│   └── mutate_residues.py            # substitution mutations on a prepared pdb (see Structure preparation)
 ├── openmm/
 │   ├── run_md_openmm.py   # the same protocol (min -> heat -> equil -> prod) with OpenMM instead of pmemd.cuda
 │   └── ...                # earlier OpenMM scripts: metadynamics (metadynamics*.py, openmm_metad.py, run_mtd.py),
@@ -91,6 +92,8 @@ amber_md/ (this repository)
 │   └── analysis/          # PyReweighting-1D/2D.py and the 1D/2D PMF and anharmonicity scripts (paths hard-coded to ~/GaMD)
 ├── water_analysis/        # planned: GIST with cpptraj (README)
 ├── nmr/                   # planned: small molecules with NOE restraints (README)
+├── viz/
+│   └── view_processed.ipynb  # generic notebook: views and plots of processed/ trajectory outputs
 ├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh)
 └── legacy/                # the scripts this refactoring replaced (see legacy/README.md)
 ```
@@ -139,7 +142,7 @@ Each stage reads the files it needs in place, by relative path (the topology fro
 For a given biological structure, the parameters include:
 - the oligomerization state (if any);
 - the presence and number of small molecules (ligands), if any, and whether or not they are covalently attached to a given residue/site;
-- substitution mutations, and missing or additional residues;
+- substitution mutations (`structure/mutate_residues.py`), and missing or additional residues;
 - the pH at which the protonation states of titratable residues are calculated.
 
 ### Part 1: Preparation of an equilibrated structure (starting point)
@@ -186,5 +189,7 @@ Notes:
 - the report (`--report`) lists every choice: altlocs, dropped molecules, built atoms, PROPKA pKa values near the pH, protonation states, hydrogen placement.
 
 Covalent ligands (`--covalent RESNUM:LIGCOMP:NEWNAME:name_map.csv:custom.prepin` and `--asu <asu.cif>`, the source of the covalent bond: assembly files have no `_struct_conn`): the bonded residue and the ligand become one custom residue named as in the prepin. Deposited ligand hydrogens are dropped; the custom residue's hydrogens are placed from the crystal heavy atoms with the prepin's topology and names (tleap would place them from the prepin's internal coordinates, which come from another conformation). An N-H with one heavy neighbour (e.g. a thioimidate) has two in-plane positions: by default the less crowded one (soft repulsion with the heavy atoms around and the residue's own hydrogens; reproducible, since Modeller's added hydrogens move from run to run), or the side set with `--imine-h REF:cis|trans` (e.g. `SG:trans`, H anti to the Cys S) in every chain. The report gives the side relative to each neighbour of the C, and lists the C-terminal OXT atoms PDBFixer adds (placed from the crystal C=O, fixed) with their closest heavy atom.
+
+Substitution mutations (`structure/mutate_residues.py <in.pdb> <out.pdb> --mutate 126:ALA,290:ALA`) are applied to a prepared pdb, not to the mmCIF, so a mutant and its wild type differ by nothing but the substitution. `[CHAIN:]RESNUM:NEWRES`, comma separated; without a chain the substitution is applied in every protein chain (the homodimer case), as `--states` does. A substitution is exact when the new residue's heavy atoms are already present in the parent (TYR->ALA, GLU->ALA, TYR->PHE, ILE->VAL, X->GLY, ...): the atoms the new residue does not have are removed and the residue renamed, so every kept atom holds its crystal-derived position, and tleap adds the hydrogens the new residue gains (ALA's HB1) from the force-field template. A substitution needing new heavy atoms (A->V, L->F, ...) is refused with the atoms named: its side chain has to be built, which the script does not do. `--expect 126:TYR` fails unless the parent residue is the one named; the report lists, per chain, the atoms removed, kept and left for tleap, and the formal-charge change (`parm/run_parm.sh` recomputes the ion counts from a test solvation, so a charge change needs no manual edit). Only ATOM records count as protein, so the covalent residue and the waters, written as HETATM, are never touched.
 
 To parametrize a new covalent ligand: `structure/extract_site.py` (bonded residue + ligand + cap atoms from the mmCIF) -> `structure/build_capped.py` (ACE/NME-capped residue with hydrogens; cap atoms named as in the `.mc` template, so it works unedited; `--sdf capped.sdf`) -> `$SCHRODINGER/run structure/check_protonation_schrodinger.py capped.sdf [other_forms.sdf ...]` (LigPrep with Epik Classic and Epik 7 at pH 7.4 ± 2: the states, their populations and Epik's aqueous pKa, checked to keep the covalent bond and the stereocentres; Epik gives the state in water, a binding site can shift it) -> `make_parm_cov.sh` (antechamber, prepgen, parmchk2). The same check applies before reusing a parameter set. To reuse a parameter set (`LIGAND_PARAMS=prebuilt`), `structure/compare_prepin.py old.pdb old.prepin new_capped.pdb new.prepin --map-out map.csv` compares the two sets and writes the mmCIF -> prepin atom-name map that `--covalent` needs.

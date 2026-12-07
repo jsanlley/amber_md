@@ -510,3 +510,42 @@ Plan: one config-driven bash generator per stage; reproduce the legacy output fi
   - the C-terminal OXT PDBFixer adds is listed with its closest heavy atom (8H82: 2.39 Å from Tyr154 O, no tleap contact).
 - New `parm/frcmod_penalties.sh` (lists parmchk2 terms with penalty score > 50, `-t` to change), run by `run_parm.sh` after the frcmods reach parm/tleap, in both antechamber and prebuilt modes; reports only. nrm_145: 2 terms (S/CT-CM-N-H, from X-CN-NA-X, 736.5: the weak C=N torsion that lets the N-H flip in MD); our antechamber build of the same residue: 2 terms (from X-CA-N2-X, 420.5).
 - Checked (Claude): `tests/check_configs.sh` passes; `tests/run_golden.sh build/parm_cov/parm_ncov` output identical to HEAD (build and parm_cov exit 1 at HEAD too: the documented legacy differences); prepare_structure.py on the four nirmatrelvir systems: same N-H side in two 8H82 runs, tleap `check` Errors = 0, no close contacts; make_md.sh + run_parm.sh (prebuilt, 7VH8) exit 0, penalty report printed, build Errors = 0; antechamber-mode run_parm.sh generated, `bash -n` OK.
+
+### 2026-12-05: substitution mutations (project mpro-nirm-resistance)
+- Goal (Javier): make in-silico substitution mutants of an already prepared system, with a flag so
+  other mutants can be made the same way later. The repository had no mutation capability at all
+  (only the README parameter list and a legacy TODO in `legacy/old_md_scripts/CLAUDE_NOTES.md`).
+- Decided (Javier): mutate the **prepared pdb**, not the mmCIF, so a mutant and its wild type
+  differ by nothing but the substitution and the wild-type run is untouched. Accepted consequence: a
+  mutant inherits whatever the parent pdb was built with, and is reproducible from `mutate.sh` plus
+  that parent rather than from the cif. (For the nirmatrelvir systems the parent was built with the
+  earlier imine N-H rule, which for 7VH8 gave H1 trans to SG in both chains anyway, the same side
+  the current rule gives.) Both protomers by default; crystal waters kept as they are.
+- New `structure/mutate_residues.py` (Claude wrote): `<in.pdb> <out.pdb> --mutate [CHAIN:]RESNUM:NEWRES[,...]`.
+  Without a chain the substitution is applied in every protein chain (the homodimer case), the same
+  convention `--states` uses; with one it is not, so asymmetric mutants need no code change.
+  A substitution is exact when the new residue's heavy atoms are already present in the parent
+  (TYR->ALA, GLU->ALA, TYR->PHE, ILE->VAL, X->GLY, ...): the atoms the new residue does not have are
+  removed, the residue renamed, every kept atom keeps its position, and tleap adds the hydrogens the
+  new residue gains (ALA's HB1) from the template. Needing a new heavy atom (A->V, L->F, ...) is
+  refused with those atoms named, rather than guessing a rotamer. `--expect 126:TYR` guards against
+  a wrong residue number; PRO/HYP as the new residue are refused (ring closure, backbone amide H).
+  Residue atom names are a table taken from `$AMBERHOME/dat/leap/lib/amino19.lib` (ff19SB), the
+  variants `prepare_structure.py` writes included, so a prepared pdb round-trips. Only ATOM records
+  count as protein, so the covalent residue and the waters (HETATM) are out of reach by
+  construction. `--report` lists per chain the atoms removed, kept and left to tleap, and the
+  formal-charge change; ion counts need no manual edit, `parm/run_parm.sh` recomputes them.
+- Checked (Claude): `tests/check_configs.sh` passes. Error paths each exit 1 and write no output
+  file: non-subset substitution (L50->PHE names CE1 CE2 CZ), `--expect` mismatch, the covalent
+  residue 145, an absent residue number, PRO as the new residue. On the three mpro-nirm-resistance
+  mutants (Y126A, E290A, both; 7VH8 wild-type parent): every atom kept is byte-identical to the
+  parent pdb (0 coordinate changes), exactly the intended atoms removed in both chains
+  (TYR126 12 of 21, GLU290 6 of 15), 306 residues per chain, NRM 156 atoms and 756 waters
+  unchanged, closest atom to each new CB 2.80-3.01 A (tleap's limit is 1.5 A), formal-charge change
+  +0 / +2 / +2.
+- README: the script documented in the structure-preparation section; the "substitution mutations"
+  line of the workflow parameter list now points at it.
+- Not done: building a side chain for a non-subset substitution. The pieces exist
+  (`build_missing_schrodinger.py` fills missing side-chain atoms with `prepwizard -fillsidechains`
+  and relaxes them with OPLS), but it reads a heavy-atom selection, so the covalent residue and the
+  hydrogens would have to be held aside and the result reprotonated.
