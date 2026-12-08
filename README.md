@@ -43,7 +43,7 @@ cd ../protein_ligand
 ```
 Each `make_md.sh` command creates `md/` in the model directory (layout below; another name can be given as a third argument, `model_dir`) and writes the inputs and run scripts of every stage; nothing is run yet (see "Workflow"). The generated run scripts call the repository scripts by their absolute paths, so keep the repository where it was cloned (or run `make_md.sh --force` again after moving it).
 
-Test systems for this pipeline are kept the same way, outside the repository, in `projects/test_md_project/` on the lab storage (`/net/gpfs-amarolab/jsanlleyhernandez`).
+Test systems for this pipeline are kept the same way, outside the repository, in `projects/test_project/amber_md/` (a sandbox shared by all tools) on the lab storage (`/net/gpfs-amarolab/jsanlleyhernandez`).
 
 ## Repository Structure
 ```
@@ -165,17 +165,23 @@ For a given biological structure, the parameters include:
    Ligand systems also need, next to the pdb:
    - noncovalent: the ligand pdb (no CONECT records), named as `LIGAND_PDB` (default `<LIGAND_NAME>.pdb`);
    - covalent: the capped custom residue pdb (ACE/NME caps) and its prepgen `.mc` file (`LIGAND_PDB`, `LIGAND_MC`), or, to reuse existing parameters, the prepin and frcmods (`LIGAND_PARAMS=prebuilt`, `LIGAND_PREPIN`, `LIGAND_FRCMODS`).
+
 2. Write the system configuration: copy `config/example.conf` and set at least `SYSTEM_NAME`, `NRES` and `LIGAND_MODE` (plus the ligand keys for ligand systems).
+
 3. Create the filetree and the inputs of every stage: `make_md.sh <structure.pdb> <system.conf> [model_dir]` (or the stage generators one by one: `make_filetree.sh`, `parm/make_parm_<apo|ncov|cov>.sh`, `prep/make_prep.sh`, `prep/make_prod.sh`).
+
 4. Run the parametrization and build the solvated system: `parm/run_parm.sh`. This defines the parametrization scheme, the solvation box and the ion counts (0.150 M NaCl plus neutralizing ions, calculated from a test solvation).
    Check the ligand `.prepin`/`.frcmod` files (covalent: atoms that antechamber leaves as `DU` need `LIGAND_DU_TYPE`; the parmchk2 terms with a high penalty score, which run_parm.sh lists), the ion counts printed by the script, and `Errors = 0` in `parm/tleap/tleap_build.out`.
+
 5. Prepare the model for simulation: `prep/run_prep.sh` (minimization -> heating -> equilibration).
    Evaluate the simulation outputs and ensure physical validity (`prep/*/plots/*.png`: energy going down, temperature at 310 K, density and pressure settling, RMSD), and obtain starting measurements from the equilibrated structure (the starting point for collective variables and replica comparison).
+
 6. Run the production simulations, locally (`prep/prod/1/run_prod.sh`) or on an HPC cluster with SLURM (e.g. Delta), and obtain benchmark values. Make more replicas first by copying the first one (`cp -r 1 2` in `prep/prod`). On a cluster:
    - set `CLUSTER_HOST` (ssh destination) and `CLUSTER_DIR` (base directory there) in the system config, not in `config/defaults.conf` (it is public), then regenerate with `make_md.sh --force`;
    - `./sync_cluster.sh push` (model folder) copies only what production needs (solvated prmtop, equilibration restart, the replica inputs) to `<CLUSTER_DIR>/<project>/<model directory>/md`;
    - on the cluster: `cd` there, then `cd prep/prod && ./submit_prod.sh` (one job per segment, the segments of each replica chained; see "Replicas and segments" below);
    - back on the workstation: `./sync_cluster.sh pull` brings back `processed/` and the production logs (the raw `.nc` stay on the cluster) and plots them.
+
 7. Check the processed trajectories. Each run script ends with its processing (`process_<stage>.cpptraj`) and plots (`analyze_md.py`): equilibration into `processed/equil/` (visualization, quick inspection), each production replica into `processed/prod/` (visualization and subsequent analysis), with the RMSD and RMSF in `rmsd/` and `rmsf/` (layout above).
 
 ### Replicas and segments

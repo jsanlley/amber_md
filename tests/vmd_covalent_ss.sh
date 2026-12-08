@@ -21,7 +21,7 @@
 # e.g.
 #   cd projects/mpro-nirm-resistance/md/mpro_nirm_wt_7VH8_4WI
 #   ~/tools/amber_md/tests/vmd_covalent_ss.sh mpro_nirm_wt_7VH8_4WI.conf equil md \
-#       /data/users/jsanlleyhernandez/projects/test_md_project/vmd_covalent_ss
+#       /data/users/jsanlleyhernandez/projects/test_project/amber_md/vmd_covalent_ss
 # Then: vmd -e <out_dir>/<system>_<stage>_covalent_ss.vmd
 
 set -euo pipefail
