@@ -127,16 +127,35 @@ def save_rmsf_pdb(u, pdb_path, rmsf, extra_sel=None, chains=None):
                 residue lands one residue too early.
     chains    : [(name, first resid, last resid), ...] (load.protomer_chains). Amber topologies have no chain IDs;
                 with chains, the pdb gets them, residues are numbered within their chain (chain B 307-612 -> 1-306,
-                so NRM 451 is NRM 145 of chain B) and a TER record ends each chain. This is done on a copy of u,
-                so u keeps its numbering. Without chains: chain X, topology numbering (as the TRJ-01 notebook wrote).
+                so NRM 451 is NRM 145 of chain B) and a TER record ends each chain. Protein residues after the last
+                chain (e.g. the capped substrate peptides of the MPro nat systems, ACE ... NME) get chains of their
+                own, the next free letters (C, D, ...), one per peptide, numbered from 1; their B-factor is 0 (no
+                value in rmsf). This is done on a copy of u, so u keeps its numbering.
+                Without chains: chain X, topology numbering (as the TRJ-01 notebook wrote).
     """
     if chains:
         u = u.copy()
         u.add_TopologyAttr('chainIDs')
+        # peptides after the last chain, found before any residue is renumbered
+        end = max(last for _, _, last in chains)
+        sel = 'protein' + (f' or {extra_sel}' if extra_sel else '')
+        peptides = []
+        for res in u.select_atoms(sel).residues:
+            if res.resid <= end:
+                continue
+            if not peptides or res.resname == 'ACE' or peptides[-1][-1].resname == 'NME' \
+                    or res.resid != peptides[-1][-1].resid + 1:
+                peptides.append([])
+            peptides[-1].append(res)
         for name, first, last in chains:
             group = u.select_atoms(f'resid {first}-{last}')
             group.chainIDs = name
             group.residues.resids = group.residues.resids - (first - 1)
+        free = [c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if c not in {name for name, _, _ in chains}]
+        for name, peptide in zip(free, peptides):
+            for number, res in enumerate(peptide, start=1):
+                res.atoms.chainIDs = name
+                res.resid = number
     if not hasattr(u.atoms, 'tempfactors'):  # so the function can be called twice on one universe
         u.add_TopologyAttr('tempfactors')
     protein = u.select_atoms('protein' + (f' or {extra_sel}' if extra_sel else ''))
