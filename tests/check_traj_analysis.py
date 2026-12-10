@@ -1,15 +1,15 @@
 #!/usr/bin/env python
 """
 Check the traj_analysis modules against the TRJ-01 trajectory-analysis notebook they were ported from:
-one check per piece, PASS/FAIL per system. Pieces are added as they are ported (load first; rmsd, rmsf,
-distances and pca compare with the notebook's saved arrays, given with --baseline).
+one check per piece, PASS/FAIL per system. Pieces are added as they are ported (load, rmsd; then rmsf,
+distances and pca). From rmsd on, a piece compares with the notebook's saved arrays (--baseline).
 
 Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [--only PIECE,...]
   data_dir    trajectories in the notebook's layout: <data_dir>/<ligand folder>/<system>/ holding
               <system>_dry.prmtop and <system>_prod_aligned_dry_{1,2,3}.nc
   --baseline  the notebook's output folder (OUT) from a run on the same systems (needed from the rmsd check on)
   --systems   <ligand folder>/<system>, comma separated (default: the MPro test set below)
-  --only      run these pieces only (default: all): load
+  --only      run these pieces only (default: all): load, rmsd (rmsd needs --baseline)
 Exit status: 0 = all PASS, 1 = a FAIL, 2 = bad arguments
 
 The load check does not need the baseline: it builds a temporary model folder with the amber_md layout
@@ -33,7 +33,7 @@ import MDAnalysis as mda
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
-from traj_analysis import load  # noqa: E402
+from traj_analysis import load, rmsd  # noqa: E402
 
 DEFAULT_SYSTEMS = ['mpro_apo/mpro_apo_monomer', 'mpro_apo/mpro_apo_dimer', 'mpro_nirm/mpro_nirm_dimer']
 N_REPLICAS = 3
@@ -67,7 +67,7 @@ def amber_md_tree(tmp, name, top, reps, rep_numbers=None):
     return model
 
 
-def check_load(system_dir, tmp):
+def check_load(system_dir, tmp, baseline):
     """load.py against the notebook's loading, through an amber_md-layout folder."""
     name = system_dir.name
     nb_top, nb_reps = notebook_paths(system_dir)
@@ -124,7 +124,47 @@ def check_load(system_dir, tmp):
     report(chains == expected and n_ca == [NRES] * n_protomers, 'load', name, f'protomer_chains {chains}: CA per chain {n_ca}')
 
 
-PIECES = {'load': check_load}
+def baseline_prefix(system_dir):
+    """File name prefix of a system in the notebook's output: mpro_apo_dimer -> apo_dimer."""
+    name = system_dir.name
+    return name[len('mpro_'):] if name.startswith('mpro_') else name
+
+
+def compare_npy(piece, system, path, array):
+    """PASS when array equals the saved baseline array exactly."""
+    if not path.exists():
+        report(False, piece, system, f'baseline missing: {path.name}')
+        return
+    saved = np.load(path)
+    if saved.shape == array.shape and np.array_equal(saved, array):
+        report(True, piece, system, f'{path.name} {array.shape} identical')
+    elif saved.shape != array.shape:
+        report(False, piece, system, f'{path.name}: shape {array.shape}, baseline {saved.shape}')
+    else:
+        report(False, piece, system, f'{path.name}: max |difference| {np.abs(saved - array).max():.3g} Å')
+
+
+def check_rmsd(system_dir, tmp, baseline):
+    """rmsd.get_per_rep_rmsd against the notebook's rmsd/*.npy (backbone fit, CA RMSD; whole protein, chains, A/B mean)."""
+    if baseline is None:
+        report(False, 'rmsd', system_dir.name, 'needs --baseline')
+        return
+    name, prefix = system_dir.name, baseline_prefix(system_dir)
+    ref, rep_list = load.make_universe(*notebook_paths(system_dir))
+    n_protomers = 1 if name.endswith('monomer') else 2
+    result = rmsd.get_per_rep_rmsd(rep_list, ref, load.protomer_chains(NRES, n_protomers), label=name)
+    # notebook file names: <prefix>_global_rmsd_global.npy, and for dimers _chain_a/_chain_b/_chain_mean_rmsd.npy
+    files = {'global': f'{prefix}_global_rmsd_global.npy'}
+    if n_protomers > 1:
+        files.update({'A': f'{prefix}_chain_a_rmsd.npy', 'B': f'{prefix}_chain_b_rmsd.npy', 'mean': f'{prefix}_chain_mean_rmsd.npy'})
+    if sorted(result) != sorted(files):
+        report(False, 'rmsd', name, f'keys {sorted(result)}, expected {sorted(files)}')
+    for key, file_name in files.items():
+        if key in result:
+            compare_npy('rmsd', name, Path(baseline) / 'rmsd' / file_name, result[key])
+
+
+PIECES = {'load': check_load, 'rmsd': check_rmsd}
 
 
 def main():
@@ -153,7 +193,7 @@ def main():
                 continue
             for piece in pieces:
                 try:
-                    PIECES[piece](system_dir, tmp)
+                    PIECES[piece](system_dir, tmp, args.baseline)
                 except Exception as error:   # a crash is a FAIL of that piece, the others still run
                     report(False, piece, system_dir.name, f'{type(error).__name__}: {error}')
 
