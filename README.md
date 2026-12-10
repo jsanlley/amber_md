@@ -6,44 +6,9 @@ The scripts in this repository:
 
 The scripts generate the files needed to run MD simulations of a protein system, apo or bound to a small molecule (covalently or noncovalently). Different approaches have been replicated for the different systems.
 
-The goal is to prepare, simulate and process simulations for subsequent analysis, starting from the defaults/example config files and going gradually through every step of the simulation process; the analyses themselves (clustering, networks, pocket volumes) are separate workflows (`ANALYSIS_README.md`).
+The goal is to prepare, simulate and process simulations for subsequent analysis, starting from the defaults/example config files and going gradually through every step of the simulation process. The trajectory analysis of the processed production (RMSD, RMSF, distances, PCA) is in `traj_analysis/` ; the other analyses (clustering, networks, pocket volumes) are planned as separate workflows. The Tutorial below goes through the whole pipeline, from a structure to the analysis.
 
 The preparation process follows a modular approach, where users check the outputs at each stage of the preparation process by running dedicated scripts for each stage. Every stage processes its own outputs with cpptraj and plots them (data in `<stage>/dat/`, plots in `<stage>/plots/`).
-
-## Setup
-Requirements:
-- Bash and AMBER 22 (`module load amber/22`: tleap, antechamber, prepgen, parmchk2, pmemd.cuda, cpptraj, ambpdb).
-- An NVIDIA GPU for `pmemd.cuda` (production can also run on an HPC cluster through SLURM).
-- Python with NumPy and Matplotlib for the plots (the Python of AMBER 22 has both; see `PLOT_PYTHON` in `config/defaults.conf`).
-
-Clone the repository once, anywhere:
-```bash
-git clone https://github.com/jsanlley/amber_md.git ~/tools/amber_md
-```
-
-The repository holds code only, and the scripts never write into it. Each project is a separate directory (e.g. on the lab storage) with one directory per model; a model directory holds that system's input files, and the scripts are run from it:
-```
-projects/my_project/
-├── protein/                    # model directory: an apo protein
-│   ├── protein.pdb             # prepared structure
-│   ├── protein.conf            # SYSTEM_NAME=protein, NRES=306, LIGAND_MODE=none
-│   └── md/                     # created by make_md.sh (layout below)
-└── protein_ligand/             # model directory: protein + noncovalent ligand
-    ├── protein_ligand.pdb      # protein + ligand (residue LIG after the protein)
-    ├── LIG.pdb                 # the ligand alone (no CONECT records)
-    ├── protein_ligand.conf     # SYSTEM_NAME=protein_ligand, NRES=306, LIGAND_MODE=noncovalent, LIGAND_NAME=LIG
-    └── md/
-```
-Start each configuration from `config/example.conf`. The pdb file name must match `PDB` in the configuration (default `<SYSTEM_NAME>.pdb`). Then, from each model directory:
-```bash
-cd projects/my_project/protein
-~/tools/amber_md/make_md.sh protein.pdb protein.conf                 # creates protein/md/
-cd ../protein_ligand
-~/tools/amber_md/make_md.sh protein_ligand.pdb protein_ligand.conf   # creates protein_ligand/md/ and copies LIG.pdb into it
-```
-Each `make_md.sh` command creates `md/` in the model directory (layout below; another name can be given as a third argument, `model_dir`) and writes the inputs and run scripts of every stage; nothing is run yet (see "Workflow"). The generated run scripts call the repository scripts by their absolute paths, so keep the repository where it was cloned (or run `make_md.sh --force` again after moving it).
-
-Test systems for this pipeline are kept the same way, outside the repository, in `projects/test_project/amber_md/` (a sandbox shared by all tools) on the lab storage (`/net/gpfs-amarolab/jsanlleyhernandez`).
 
 ## Repository Structure
 ```
@@ -52,7 +17,6 @@ amber_md/ (this repository)
 ├── make_filetree.sh       # model folder tree + the pdb
 ├── make_cluster.sh        # sync_cluster.sh (push/pull to the cluster) + prep/prod/submit_prod.sh (called by make_md.sh)
 ├── calculate_salt.py      # ions for a box volume (Å^3) and concentration (mM); needs scipy
-├── ANALYSIS_README.md     # planned downstream analyses (clustering, networks, pocket volumes), separate workflows
 ├── analyze_md.py          # plots dat/**/*.dat -> plots/**/*.png for each stage and processed/<stage>/{rmsd,rmsf} (called by the run scripts; --ylim)
 ├── config/
 │   ├── defaults.conf      # protocol defaults (force fields, lengths, masks, run environment)
@@ -79,6 +43,8 @@ amber_md/ (this repository)
 │   ├── prepare_structure.py          # mmCIF -> pdb: altlocs, selection, missing atoms, protonation (PROPKA),
 │   │                                 #   hydrogens, covalent residue renamed to its prepin, tleap-ready
 │   ├── build_missing_schrodinger.py  # missing residues/side chains with Schrödinger (grow + Prime), for --model
+│   ├── extract_ligand.py             # noncovalent ligand from mmCIF (every copy) with hydrogens: LIG_copies.pdb for
+│   │                                 #   prepare_structure.py --ligand, LIG.pdb for antechamber, LIG.sdf for the Epik check
 │   ├── extract_site.py               # covalent site from mmCIF: bonded residue + ligand + cap atoms
 │   ├── build_capped.py               # ACE/NME-capped custom residue with hydrogens (RDKit), for make_parm_cov.sh
 │   │                                 #   (--sdf: the same molecule for the protonation check)
@@ -94,11 +60,21 @@ amber_md/ (this repository)
 │   └── analysis/          # PyReweighting-1D/2D.py and the 1D/2D PMF and anharmonicity scripts (paths hard-coded to ~/GaMD)
 ├── water_analysis/        # planned: GIST with cpptraj (README)
 ├── nmr/                   # planned: small molecules with NOE restraints (README)
+├── traj_analysis/         # trajectory analysis of processed/prod/ in Python (MDAnalysis), imported by notebooks
+│   ├── load.py            # file paths in the amber_md layout, one Universe per replica, frames -> ns, protomer chains
+│   ├── rmsd.py            # RMSD per replica: whole protein, each chain, mean of the chains
+│   ├── rmsf.py            # RMSF per replica, replica means, chain ratios, ranked residues, B-factor pdbs
+│   ├── distances.py       # CA-CA distances of residue pairs, per chain and interchain; labels from the topology
+│   ├── pca.py             # PCA of residue regions, free energy on PC0-PC1
+│   ├── plots.py           # the figures (each function returns a figure; the notebook saves it)
+│   ├── store.py           # reuse of saved results: loaded when on disk, computed (and saved) otherwise
+│   └── trajectory_analysis.ipynb  # template notebook: copied into a project, Parameters edited (see "Trajectory analysis")
 ├── viz/
 │   ├── view_processed.ipynb  # generic notebook: views and plots of processed/ trajectory outputs
 │   ├── make_vmd.sh        # VMD file for one model and stage (equil, prod: one molecule per replica)
 │   └── make_vmd_project.sh  # VMD file for every model of a project (one color per model)
 ├── tests/                 # golden comparisons against the legacy scripts (run_golden.sh, check_configs.sh);
+│                          #   check_traj_analysis.py (traj_analysis against the notebook it was ported from);
 │                          #   vmd_covalent_ss.sh (VMD file of a covalent system into a test folder)
 └── legacy/                # the scripts this refactoring replaced (see legacy/README.md)
 ```
@@ -143,17 +119,69 @@ md/ # model folder (default name; or model_dir): the structure you are working o
 ```
 Each stage reads the files it needs in place, by relative path (the topology from `parm/tleap`, the starting structure from the previous stage); nothing is copied between stages.
 
-- The analysis of trajectories is project dependent and may be reused as needed for different projects.
-- The main analysis notebooks, with their plots, will be here.
+- The analysis of trajectories is project dependent and may be reused as needed for different projects: `traj_analysis/` reads `processed/<system>_dry.prmtop` and `processed/prod/trajectories/` in place, and writes its results and plots into the project, not into the model folder (Tutorial, part 4).
 
-## Workflow
+## Tutorial
+One pipeline, from a structure to the analysis of its trajectories, in four parts: setup and installation, model preparation and parametrization, simulation setup and processing, and analysis. A project is one directory: model directories where the simulations are prepared and run, and, for the analysis, the data it reads and the results it writes:
+```
+projects/my_project/
+├── <model>/                  # one model directory per system (parts 1-3): pdb, config, and md/ made by make_md.sh
+│   └── md/                   #   prep/, processed/ (Output layout above)
+├── data/                     # inputs of the analysis, as links
+│   ├── md/<system>/          #   -> <model>/md (or a folder laid out like it: processed/<system>_dry.prmtop,
+│   │                         #      processed/prod/trajectories/<system>_rep<N>_prod_aligned_dry.nc)
+│   └── network/              #   -> network results (e.g. WISP: corr_md.dat of each system)
+├── notebooks/                # copies of the analysis template (part 4)
+└── analysis/                 # everything the analysis writes, e.g. analysis/trajectory/ (arrays, pdbs, plots, versions)
+```
+The test case of each part is in the sandbox `projects/test_project/amber_md/` on the lab storage.
+
+### 1. Setup and installation
+Requirements:
+- Bash and AMBER 22 (`module load amber/22`: tleap, antechamber, prepgen, parmchk2, pmemd.cuda, cpptraj, ambpdb).
+- An NVIDIA GPU for `pmemd.cuda` (production can also run on an HPC cluster through SLURM).
+- Python with NumPy and Matplotlib for the plots (the Python of AMBER 22 has both; see `PLOT_PYTHON` in `config/defaults.conf`).
+- For the trajectory analysis (`traj_analysis/`): a Python environment with MDAnalysis 2.x, NumPy, SciPy, Matplotlib, seaborn and Jupyter, e.g. `conda create -n traj -c conda-forge python=3.11 mdanalysis scipy matplotlib seaborn jupyter ipykernel` (checked with Python 3.11, MDAnalysis 2.9.0, NumPy 2.4, SciPy 1.17, Matplotlib 3.11, seaborn 0.13).
+  Register the analysis environment as a Jupyter kernel once, so the analysis notebooks can use it: `conda run -n traj python -m ipykernel install --user --name traj`.
+- For the structure preparation with RDKit (`structure/extract_ligand.py`, `extract_site.py`, `build_capped.py`): `conda create -n structure -c conda-forge python=3.11 rdkit numpy biopython` (checked with RDKit 2026.09, Biopython 1.88).
+
+Clone the repository once, anywhere:
+```bash
+git clone https://github.com/jsanlley/amber_md.git ~/tools/amber_md
+```
+
+The repository holds code only, and the scripts never write into it. Each project is a separate directory (e.g. on the lab storage) with one directory per model; a model directory holds that system's input files, and the scripts are run from it:
+```
+projects/my_project/
+├── protein/                    # model directory: an apo protein
+│   ├── protein.pdb             # prepared structure
+│   ├── protein.conf            # SYSTEM_NAME=protein, NRES=306, LIGAND_MODE=none
+│   └── md/                     # created by make_md.sh (layout below)
+└── protein_ligand/             # model directory: protein + noncovalent ligand
+    ├── protein_ligand.pdb      # protein + ligand (residue LIG after the protein)
+    ├── LIG.pdb                 # the ligand alone (no CONECT records)
+    ├── protein_ligand.conf     # SYSTEM_NAME=protein_ligand, NRES=306, LIGAND_MODE=noncovalent, LIGAND_NAME=LIG
+    └── md/
+```
+Start each configuration from `config/example.conf`. The pdb file name must match `PDB` in the configuration (default `<SYSTEM_NAME>.pdb`). Then, from each model directory:
+```bash
+cd projects/my_project/protein
+~/tools/amber_md/make_md.sh protein.pdb protein.conf                 # creates protein/md/
+cd ../protein_ligand
+~/tools/amber_md/make_md.sh protein_ligand.pdb protein_ligand.conf   # creates protein_ligand/md/ and copies LIG.pdb into it
+```
+Each `make_md.sh` command creates `md/` in the model directory (layout below; another name can be given as a third argument, `model_dir`) and writes the inputs and run scripts of every stage; nothing is run yet (parts 2 and 3). The generated run scripts call the repository scripts by their absolute paths, so keep the repository where it was cloned (or run `make_md.sh --force` again after moving it).
+
+Test systems for this pipeline are kept the same way, outside the repository, in `projects/test_project/amber_md/` (a sandbox shared by all tools) on the lab storage (`/net/gpfs-amarolab/jsanlleyhernandez`).
+
+### 2. Model preparation and parametrization
 For a given biological structure, the parameters include:
 - the oligomerization state (if any);
 - the presence and number of small molecules (ligands), if any, and whether or not they are covalently attached to a given residue/site;
 - substitution mutations (`structure/mutate_residues.py`), and missing or additional residues;
 - the pH at which the protonation states of titratable residues are calculated.
 
-### Part 1: Preparation of an equilibrated structure (starting point)
+Steps (worked through for an apo, a noncovalent and a covalent system in "Test cases" below):
 1. Prepare the PDB file and inspect it manually. From an mmCIF file (e.g. an RCSB assembly), `structure/prepare_structure.py` does it (see "Structure preparation (step 1, from mmCIF)" below); otherwise prepare it by hand.
 
    Notes on the criteria for a "prepared" structure for biomolecular modeling. A prepared PDB should have:
@@ -173,6 +201,65 @@ For a given biological structure, the parameters include:
 4. Run the parametrization and build the solvated system: `parm/run_parm.sh`. This defines the parametrization scheme, the solvation box and the ion counts (0.150 M NaCl plus neutralizing ions, calculated from a test solvation).
    Check the ligand `.prepin`/`.frcmod` files (covalent: atoms that antechamber leaves as `DU` need `LIGAND_DU_TYPE`; the parmchk2 terms with a high penalty score, which run_parm.sh lists), the ion counts printed by the script, and `Errors = 0` in `parm/tleap/tleap_build.out`.
 
+#### Test cases: apo, noncovalent, covalent
+Three wild-type SARS-CoV-2 MPro dimers (306 residues per protomer, `NRES=612`), each from its own crystal structure. In the two ligand cases the ligand is extracted from the structure with the `structure/` scripts, for the protein model and for its parametrization. Each case is a model directory in `projects/test_project/amber_md/`; the mmCIF files and the RCSB instance SDFs of the ligands (RCSB ModelServer, ligand query, SDF) are in `data/mpro/mpro-rcsb/` on the lab storage. Status: commands written, not yet run end to end (only the ligand extraction steps were checked).
+
+Python environments: `prepare_structure.py` runs in the base `~/miniconda3` Python (OpenMM, PDBFixer, Biopython); `extract_ligand.py`, `extract_site.py` and `build_capped.py` in the `structure` environment (Setup); `check_protonation_schrodinger.py` with Schrödinger (`module load schrodinger/2025u2`).
+```bash
+A=~/tools/amber_md
+R=/net/gpfs-amarolab/jsanlleyhernandez/data/mpro/mpro-rcsb      # structures/<ID>/<ID>{,-assembly1}.cif, ligands/<COMP>/<ID>_<chain>_<seq>.sdf
+P=~/conda/envs/structure/bin/python
+cd projects/test_project/amber_md
+```
+
+**2a. Apo: 7UU6** (1.85 Å, no ligand, no additives). Nothing to extract: `prepare_structure.py` keeps the protein and crystal waters.
+```bash
+mkdir -p mpro_apo_7UU6 && cd mpro_apo_7UU6
+~/miniconda3/bin/python $A/structure/prepare_structure.py $R/structures/7UU6/7UU6-assembly1.cif mpro_apo_7UU6.pdb \
+    --asu $R/structures/7UU6/7UU6.cif --report prep_report.txt
+cp $A/config/example.conf mpro_apo_7UU6.conf      # SYSTEM_NAME=mpro_apo_7UU6  NRES=612  LIGAND_MODE=none
+$A/make_md.sh mpro_apo_7UU6.pdb mpro_apo_7UU6.conf
+cd md/parm && ./run_parm.sh
+```
+Check: `prep_report.txt` (missing residues and atoms, protonation states), the ion counts, `Errors = 0` in `parm/tleap/tleap_build.out`.
+
+**2b. Noncovalent: 8HBK** (ensitrelvir, CCD `7YY`; 1.8 Å; one protomer in the asymmetric unit, so the dimer and the second ligand copy come from the assembly). The ligand is extracted with its hydrogens first, then kept in place while the protein is prepared around it.
+```bash
+mkdir -p mpro_ens_8HBK && cd mpro_ens_8HBK
+$P $A/structure/extract_ligand.py $R/structures/8HBK/8HBK-assembly1.cif 7YY $R/ligands/7YY/8HBK_A_401.sdf LIG .
+#   -> LIG_copies.pdb (both copies), LIG.pdb (one copy, for antechamber), LIG.sdf; prints the net charge (0)
+$SCHRODINGER/run $A/structure/check_protonation_schrodinger.py LIG.sdf
+#   Epik states at pH 7.4 +- 2; if the preferred state differs from LIG.sdf, save it as an SDF with hydrogens
+#   and run extract_ligand.py again with that SDF as the template (its protonation is then used)
+~/miniconda3/bin/python $A/structure/prepare_structure.py $R/structures/8HBK/8HBK-assembly1.cif mpro_ens_8HBK.pdb \
+    --asu $R/structures/8HBK/8HBK.cif --ligand LIG:LIG_copies.pdb --report prep_report.txt
+cp $A/config/example.conf mpro_ens_8HBK.conf      # SYSTEM_NAME=mpro_ens_8HBK  NRES=612  LIGAND_MODE=noncovalent
+                                                  # LIGAND_NAME=LIG  LIGAND_NRES=2  LIGAND_CHARGE=0
+$A/make_md.sh mpro_ens_8HBK.pdb mpro_ens_8HBK.conf
+cd md/parm && ./run_parm.sh
+```
+Check: `extract_ligand.py` matched both copies (template RMSD, 17 H each); in `prep_report.txt`, each copy assigned to its chain and the closest protein contact (a hydrogen bond to His163 NE2 is expected); residues 301-306 are missing in 8HBK and built by PDBFixer: if the tleap check shows contacts there, build them with Schrödinger (Reference, "Structure preparation"); then `Errors = 0` in `tleap_build.out`.
+
+**2c. Covalent: 7VH8** (nirmatrelvir, CCD `4WI`, bonded to Cys145 SG; 1.59 Å). Cys145 and the ligand become one custom residue (NRM), parametrized capped with ACE/NME.
+```bash
+mkdir -p mpro_nirm_7VH8 && cd mpro_nirm_7VH8
+$P $A/structure/extract_site.py $R/structures/7VH8/7VH8.cif A site.json        # Cys145 + 4WI + cap atoms (144, 146)
+$P $A/structure/build_capped.py site.json $R/ligands/4WI/7VH8_A_401.sdf NRM NRM_capped.pdb --sdf NRM_capped.sdf
+#   -> SG-C3 bond, hydrogens, ACE/NME caps named as in the .mc template; the ligand keeps its mmCIF atom names
+$SCHRODINGER/run $A/structure/check_protonation_schrodinger.py NRM_capped.sdf  # Epik: state at pH 7.4, covalent bond kept
+$P -c "import json; n = [k.split(':')[1] for k in json.load(open('site.json')) if k.startswith('lig:')]; \
+print('cif_name,NRM_name'); print('\n'.join(f'{x},{x}' for x in n))" > name_map.csv   # same names in mmCIF and prepin
+~/miniconda3/bin/python $A/structure/prepare_structure.py $R/structures/7VH8/7VH8-assembly1.cif mpro_nirm_7VH8.pdb \
+    --asu $R/structures/7VH8/7VH8.cif --covalent 145:4WI:NRM:name_map.csv --report prep_report.txt
+cp $A/config/example.conf mpro_nirm_7VH8.conf     # SYSTEM_NAME=mpro_nirm_7VH8  NRES=612  LIGAND_MODE=covalent
+                                                  # LIGAND_NAME=NRM  LIGAND_MASK=':145,451'  LIGAND_PDB=NRM_capped.pdb  LIGAND_CHARGE=0
+$A/make_md.sh mpro_nirm_7VH8.pdb mpro_nirm_7VH8.conf   # the first run writes NRM_capped.mc (cap names already match): run it again
+cd md/parm && ./run_parm.sh                            # antechamber -> prepgen -> NRM_capped.prepin, parmchk2, build
+```
+Check: `build_capped.py` printed the SG-C3 distance (1.8 Å) and charge 0; atoms antechamber leaves as `DU` (e.g. the thioimidate N) need `LIGAND_DU_TYPE`; the high-penalty parmchk2 terms; `Errors = 0`. Without a prepin, tleap places the NRM hydrogens from the prepin's internal coordinates; to place them from the crystal geometry instead, rerun `prepare_structure.py` with `--covalent 145:4WI:NRM:name_map.csv:md/parm/antechamber/NRM_capped.prepin`, then `make_md.sh --force` and `run_parm.sh`.
+Reusing published parameters instead (`LIGAND_PARAMS=prebuilt`, e.g. nirmatrelvir's `nrm_145` of the MPro dimerization paper): `structure/compare_prepin.py` compares them with the new capped residue and writes the name map; `projects/mpro-nirm-resistance/md/mpro_nirm_wt_7VH8_4WI/structure/prepare.sh` is a complete example.
+
+### 3. Simulation setup and processing
 5. Prepare the model for simulation: `prep/run_prep.sh` (minimization -> heating -> equilibration).
    Evaluate the simulation outputs and ensure physical validity (`prep/*/plots/*.png`: energy going down, temperature at 310 K, density and pressure settling, RMSD), and obtain starting measurements from the equilibrated structure (the starting point for collective variables and replica comparison).
 
@@ -184,6 +271,87 @@ For a given biological structure, the parameters include:
 
 7. Check the processed trajectories. Each run script ends with its processing (`process_<stage>.cpptraj`) and plots (`analyze_md.py`): equilibration into `processed/equil/` (visualization, quick inspection), each production replica into `processed/prod/` (visualization and subsequent analysis), with the RMSD and RMSF in `rmsd/` and `rmsf/` (layout above).
 
+Production replicas and their segments, and cluster runs: "Replicas and segments" (Reference). To look at the processed trajectories in VMD: "Visualization in VMD" (Reference).
+
+### 4. Analysis
+#### Trajectory analysis (traj_analysis)
+Python modules (`traj_analysis/`, MDAnalysis) and a template notebook (`traj_analysis/trajectory_analysis.ipynb`) for the processed production replicas of several systems: RMSD, RMSF and RMSF ratios, correlated-motion maps (drawn from existing matrices), residue-pair distances, PCA and the free energy on PC0-PC1, with their plots. Systems are labelled `(ligand, state)`, e.g. `('nirm', 'dimer')`; the ligands and states that are run decide the panels of every multi-panel plot.
+
+Steps, from the project directory (the analysis environment of part 1 registered as a Jupyter kernel):
+1. Copy the template into the project: `cp ~/tools/amber_md/traj_analysis/trajectory_analysis.ipynb <project>/notebooks/`. In the copy, only three cells are edited; the analysis cells stay as they are, so the copy can be compared with the template later.
+2. **Setup:** `AMBER_MD` is where the repository was cloned (default `~/tools/amber_md`); the modules are imported from it.
+3. **Parameters:**
+   - `OUT`: the project's results folder (default `../analysis/trajectory`); results saved there are reused on the next run (step 6).
+   - `SYSTEMS`: by default every ligand in `LIGANDS` in every state of `STATES` (monomer, dimer, dimer_asym), minus `EXCLUDE`, each in the model folder given by `MODEL_DIR` (e.g. `'/path/to/project/{ligand}_{state}/md'`); remove or change entries to run a subset or a folder elsewhere (examples in the cell).
+   - `NRES` (residues per protomer), `PROTOMERS` (protomers of each state), `ASYMMETRIC_STATES` (dimers with a ligand in one chain), `PS_PER_FRAME` (ps per processed frame: `PROD_WRITE_PS` x `PROD_PROCESS_STRIDE`, 100 x 10 = 1000 by default).
+   - Comparisons: `REFERENCE` (the ligand the others are compared with, e.g. `'apo'`), `LIGAND_CHAIN` (the ligand's chain in each asymmetric dimer; a missing entry skips that dimer/monomer ratio), colors.
+   - `PAIRS`: `(res_a, res_b)` or `(res_a, res_b, True)` for an interchain pair, numbered in one protomer; `LETTERS` gives one-letter codes for residue names the topology uses (e.g. `{'NRM': 'C'}`) and `BFACTOR_EXTRA_SEL` residues in the chain that are not counted as protein (e.g. `'resname NRM'`).
+   - `PCA_RANGES`: each region is its own PCA, as residue ranges in one protomer; by default the entire CA backbone of each chain, `{'backbone': [(1, NRES)]}`, with other regions as commented examples in the cell (`pca.selection_dict_to_ranges` turns a dictionary of named loops into ranges); `PCA_REGION_NAMES` the titles.
+   - `CORR_FILES`: optional residue correlation matrices to draw (e.g. WISP's `corr_md.dat`).
+4. **System files:** `system_paths(ligand, state)` returns `(topology, [replica trajectories])`, by default from the amber_md layout (`load.amber_md_paths`: `processed/<system>_dry.prmtop`, `processed/prod/trajectories/<system>_rep<N>_prod_aligned_dry.nc`, replicas in numeric order). For trajectories in another layout, replace only this function.
+5. Run all cells. Under `OUT`: `rmsd/`, `rmsf/` (`ratios/`, `bfactor_pdb/`), `corrmat/`, `distances/<pair>/`, `pca/` (`free_energy/`) hold the arrays (`.npy`, shape (replicas, frames) or (replicas, residues)) and pdbs, `plots/` the figures, `versions.txt` the software versions, the amber_md commit and what the run computed or reused, `provenance.tsv` the date and amber_md commit of every array computed.
+6. Rerunning: RMSD, RMSF, distances and PCA of a system are loaded when all their files are already in `OUT`, or in a folder of `REUSE_FROM` (results in the same layout, read in place, e.g. results promoted to a shared data folder), and computed only otherwise; a rerun then reads no trajectory and only redraws the plots. `RECOMPUTE = ['rmsf']` computes an analysis again (`True`: all of them). Saved results are matched **by file name only**: after changing something that is not in the file names (the trajectories, `NRES`, `PROTOMERS`, the ranges of a PCA region), name that analysis in `RECOMPUTE`, or point `OUT` to a new folder. Ratios, B-factor pdbs, correlation maps, free energy and plots are redone on every run.
+
+Worked example (`projects/test_project/amber_md/traj_analysis/`): the 11 MPro systems of the dimerization paper (apo, ensitrelvir, a native peptide and nirmatrelvir; monomer, dimer and asymmetric dimer), with
+- `data/md/mpro_<ligand>_<state>/processed/...`: relative links to the shared MPro trajectories, named in the amber_md layout, so the notebook's default `system_paths` finds them;
+- `data/network` -> the published WISP results (`corr_md.dat` of each system but the nat monomer);
+- `notebooks/trajectory_analysis.ipynb`: the template with only Setup (`AMBER_MD`) and Parameters changed: `MODEL_DIR = '../data/md/mpro_{ligand}_{state}'`, `LIGAND_CHAIN` (nirm: B; nat, ens: A), `LETTERS = {'NRM': 'C'}` and `BFACTOR_EXTRA_SEL = 'resname NRM'` (NRM: Cys145 + nirmatrelvir, a covalent residue inside the chain), `CORR_FILES` from `../data/network`;
+- `analysis/trajectory/`: its results. They are already there, so a run reuses them and only redraws the plots:
+```bash
+cd projects/test_project/amber_md/traj_analysis/notebooks
+jupyter lab trajectory_analysis.ipynb      # kernel: the analysis environment; Run All
+```
+
+The modules can also be used without the notebook, e.g.:
+```python
+import os, sys
+sys.path.insert(0, os.path.expanduser('~/tools/amber_md'))
+from traj_analysis import load, rmsd
+top, reps = load.amber_md_paths('protein/md')                    # a model folder
+ref, rep_list = load.make_universe(top, reps)
+result = rmsd.get_per_rep_rmsd(rep_list, ref, load.protomer_chains(306, 1))   # {'global': (replicas, frames)}
+```
+#### Other analyses (planned)
+Clustering, network analysis and pocket volumes are planned, not implemented: separate workflows, written later (moved here from ANALYSIS_README.md). They start from what amber_md leaves in each model folder, mainly `processed/prod/`:
+- `processed/<system>_dry.prmtop`: topology of the dry files (water and ions removed, ligand kept);
+- `processed/prod/trajectories/`: `<system>_rep<N>_prod_aligned_dry.nc` (autoimaged, fitted to the first frame);
+- `processed/prod/pdb/`: first/last/average and multi-model pdbs of each replica.
+(`processed/equil/` holds the same for equilibration, for visualization and a quick inspection.)
+
+##### Clustering (MDANCE)
+Formerly in the model folder layout and the old Workflow Part 2 of this README, and in `make_filetree.sh`, which no longer creates
+`processed/clustered/`. Clustering of the trajectories into the conformations that best represent the ensemble.
+Layout it used in the model folder:
+```
+processed/clustered/   # MDANCE output
+├── kmeans/            # conventional
+└── mdance-nani/
+```
+- Cluster the trajectories (MDANCE).
+
+##### Network analysis (WISP)
+Formerly in the model folder layout and the old Workflow Part 2 of this README, and in `make_filetree.sh`, which no longer creates
+these folders. Layout it used in the model folder:
+```
+network/ # network analysis using WISP (project dependent)
+├── distmat/           # distance coefficient matrix
+├── covarmat/          # covariance coefficient matrix
+├── mimat/             # mutual information matrix
+└── wisp/              # WISP inputs and outputs
+    ├── node-usage.csv
+    ├── edge-usage.csv
+    ├── critical-edges.csv
+    ├── hub-nodes.csv
+    ├── output.txt
+    └── input.py
+```
+- Calculate the networks (`run_wisp.py`).
+
+##### Pocket volumes
+Formerly in the old Workflow Part 2 of this README ("calculate pocket volumes").
+- Calculate pocket volumes over the processed trajectories.
+
+## Reference
 ### Replicas and segments
 
 Two different things, and they are not interchangeable:
@@ -234,9 +402,20 @@ timing only at the end). Required wallclock is `PROD_NS / (ns/day) * 24` h, set 
 - Paths: each file sets `here` to its own folder (full path) and loads its files relative to it. `vmd -e` runs the file line by line, so the file cannot find its own location. After moving a folder, regenerate the file or edit its `set here` line.
 - Covalent systems: VMD's Stride fails on a residue with too many atoms (e.g. NRM, cysteine + nirmatrelvir, 78 atoms), and the whole molecule then has no secondary structure. Each molecule's secondary structure is therefore computed on a temporary copy with the covalent residue cut to its cysteine atoms (`amber_md_covalent_ss` in `lib/vmd.sh`; frame 0, not recalculated per frame).
 
-Clustering (MDANCE), network analysis (WISP) and pocket volumes are separate analyses of the processed trajectories, planned in `ANALYSIS_README.md`.
+### Trajectory analysis: method notes and validation
+Method notes (from the notebook the modules were ported from):
+- RMSD: superposition on the backbone, RMSD of the CA atoms, to frame 0 of replica 1; dimers also each chain (superposed on the whole protein) and the mean of the chains.
+- RMSF: by residue on CA atoms, after aligning each replica (a copy; the loaded replicas are not changed) on the backbone CA of frame 0 of replica 1; ratios from replica means (< 1: stabilized, > 1: destabilized).
+- Distances: CA-CA, minimum image with the box of each frame; replicas cut to the shortest one (a note is printed).
+- PCA: CA atoms of each region, selected by residue number (a covalent residue inside the chain, such as NRM, is included), on the replicas chained into one trajectory, fitted per system and chain (PC axes are not comparable between systems); components kept up to 95 % of the variance, at least 2. Free energy F = -kT ln(N/N_tot) in kcal/mol on hexagonal bins of PC0, PC1 (310 K, 50 bins across).
+- Chains: Amber topologies have no chain IDs; protomer `i` is residues `(i-1)*NRES+1` to `i*NRES` (`load.protomer_chains`). Distance labels and file names use chain A numbering with `_A`/`_B` (`H41-C145_B` = residues 347/451), and a prime for the other chain of an interchain pair (`i` in file names).
+- Output pdbs (RMSF and ratios as B-factors): chain IDs A/B, residues numbered within their chain (chain B 307-612 -> 1-306, so NRM 451 is NRM 145 of chain B), a TER record after each chain.
 
-Notes:
+Validation: `tests/check_traj_analysis.py <data_dir> --baseline <notebook OUT>` compares each module with the saved outputs of the notebook it was ported from (`--only load,rmsd,rmsf,distances,pca,store`), and `--template-out <OUT>` compares every array and pdb the template wrote with the baseline file of the same name; the tolerances (RMSF chains and ratios 1e-4 Å, RMSD/distances/whole-protein RMSF 1e-5 Å, B-factor columns 0.01, PCA up to the sign of a component) and their reasons are in the script. The `store` piece checks the reuse logic on synthetic arrays and needs no data. Run it with the Python of the analysis environment, e.g. `python tests/check_traj_analysis.py <project>/data/md --baseline <project>/analysis/<baseline>`. The worked example of part 4 is checked against the TRJ-01 baseline of the MPro paper project with `--template-out projects/test_project/amber_md/traj_analysis/analysis/trajectory --only template,store`. Two changes from that notebook are by design and are mapped or listed by the check: the pdbs' chain numbering, and the NRM CA in the PCA of nirm systems (compared through the notebook's 'protein and' selection).
+
+Used by: the MPro paper project (`projects/mpro-paper-connecting`).
+
+### Notes
 - Running the scripts: start them with `./run_<stage>.sh`, `bash run_<stage>.sh` or `. run_<stage>.sh`. A sourced script runs itself as its own bash process, so its error handling (`set -e`, `exit`) never closes your terminal.
 - Long stages (prep, production) run in the foreground and stop if the terminal closes or the SSH connection drops. Run them in `tmux` (detach with `Ctrl-b d`, reattach with `tmux attach`), or in the background with a log: `nohup ./run_prep.sh > run_prep.log 2>&1 &`, then `tail -f run_prep.log`.
 - GPU selection: the run scripts number GPUs as `nvidia-smi` does (`CUDA_DEVICE_ORDER=PCI_BUS_ID`), e.g. `CUDA_VISIBLE_DEVICES=1 ./run_prod.sh`. On our workstation, `pmemd.cuda` runs NPT production of the 68,000-atom MPro monomer at about 286 ns/day on the RTX 6000 Ada.
@@ -251,6 +430,8 @@ Notes:
 - symmetry-duplicate waters and waters overlapping the solute removed;
 - protonation at `--ph` (default 7.4) from PROPKA; neutral HIS tautomers from OpenMM Modeller's hydrogen-bond check (crude: `--states 41:HID,163:HIE,...` sets states by hand, e.g. to match a published system); hydrogens added, then relaxed with the heavy atoms fixed;
 - the report (`--report`) lists every choice: altlocs, dropped molecules, built atoms, PROPKA pKa values near the pH, protonation states, hydrogen placement.
+
+Noncovalent ligands (`--ligand NAME:<NAME>_copies.pdb`): `structure/extract_ligand.py <assembly.cif> <COMP> <template.sdf> <NAME> <out_dir>` (`structure` environment) takes every copy of the ligand from the mmCIF, gets the bond orders and protonation from the template SDF (the RCSB instance SDF, heavy atoms: RDKit adds the hydrogens of the neutral molecule; or an SDF with hydrogens, e.g. the state Epik prefers, whose protonation is kept), matched to each copy by connectivity, and keeps the mmCIF atom names (hydrogens H1..Hn). It writes `<NAME>_copies.pdb`, `<NAME>.pdb` (one copy, the antechamber input of `make_parm_ncov.sh`) and `<NAME>.sdf` (for `check_protonation_schrodinger.py`), and prints the net charge. `prepare_structure.py --ligand` assigns each copy to its closest protein chain, uses its heavy atoms as context for PROPKA, the HIS tautomers and the water removal, keeps all its atoms fixed during the hydrogen relaxation, and writes the copies after the protein chains (residue NAME, TER after each), as `make_parm_ncov.sh` expects (`LIGAND_NRES` = number of copies).
 
 Covalent ligands (`--covalent RESNUM:LIGCOMP:NEWNAME:name_map.csv:custom.prepin` and `--asu <asu.cif>`, the source of the covalent bond: assembly files have no `_struct_conn`): the bonded residue and the ligand become one custom residue named as in the prepin. Deposited ligand hydrogens are dropped; the custom residue's hydrogens are placed from the crystal heavy atoms with the prepin's topology and names (tleap would place them from the prepin's internal coordinates, which come from another conformation). An N-H with one heavy neighbour (e.g. a thioimidate) has two in-plane positions: by default the less crowded one (soft repulsion with the heavy atoms around and the residue's own hydrogens; reproducible, since Modeller's added hydrogens move from run to run), or the side set with `--imine-h REF:cis|trans` (e.g. `SG:trans`, H anti to the Cys S) in every chain. The report gives the side relative to each neighbour of the C, and lists the C-terminal OXT atoms PDBFixer adds (placed from the crystal C=O, fixed) with their closest heavy atom.
 
