@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """
 Check the traj_analysis modules against the TRJ-01 trajectory-analysis notebook they were ported from:
-one check per piece, PASS/FAIL per system. Pieces are added as they are ported (load, rmsd; then rmsf,
+one check per piece, PASS/FAIL per system. Pieces are added as they are ported (load, rmsd, rmsf; then
 distances and pca). From rmsd on, a piece compares with the notebook's saved arrays (--baseline).
 
 Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [--only PIECE,...]
@@ -9,7 +9,8 @@ Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [-
               <system>_dry.prmtop and <system>_prod_aligned_dry_{1,2,3}.nc
   --baseline  the notebook's output folder (OUT) from a run on the same systems (needed from the rmsd check on)
   --systems   <ligand folder>/<system>, comma separated (default: the MPro test set below)
-  --only      run these pieces only (default: all): load, rmsd (rmsd needs --baseline)
+  --only      run these pieces only (default: all): load, rmsd, rmsf (rmsd and rmsf need --baseline;
+              the rmsf ratios combine systems, e.g. nirm dimer / apo dimer, so give all the systems they need)
 Exit status: 0 = all PASS, 1 = a FAIL, 2 = bad arguments
 
 The load check does not need the baseline: it builds a temporary model folder with the amber_md layout
@@ -33,13 +34,14 @@ import MDAnalysis as mda
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
-from traj_analysis import load, rmsd  # noqa: E402
+from traj_analysis import load, rmsd, rmsf  # noqa: E402
 
 DEFAULT_SYSTEMS = ['mpro_apo/mpro_apo_monomer', 'mpro_apo/mpro_apo_dimer', 'mpro_nirm/mpro_nirm_dimer']
 N_REPLICAS = 3
 NRES = 306          # residues per protomer of the test systems
 
 results = []        # (status, piece, system, message)
+rmsf_store = {}     # baseline prefix -> (ref, replica means, chains), for the cross-system RMSF checks
 
 
 def report(ok, piece, system, message):
@@ -141,7 +143,7 @@ def compare_npy(piece, system, path, array):
     elif saved.shape != array.shape:
         report(False, piece, system, f'{path.name}: shape {array.shape}, baseline {saved.shape}')
     else:
-        report(False, piece, system, f'{path.name}: max |difference| {np.abs(saved - array).max():.3g} Å')
+        report(False, piece, system, f'{path.name}: max |difference| {np.abs(saved - array).max():.3g}')
 
 
 def check_rmsd(system_dir, tmp, baseline):
@@ -164,7 +166,77 @@ def check_rmsd(system_dir, tmp, baseline):
             compare_npy('rmsd', name, Path(baseline) / 'rmsd' / file_name, result[key])
 
 
-PIECES = {'load': check_load, 'rmsd': check_rmsd}
+def compare_text(piece, system, path, new_path):
+    """PASS when the written file equals the saved baseline file, line by line."""
+    if not path.exists():
+        report(False, piece, system, f'baseline missing: {path.name}')
+        return
+    saved, new = path.read_text().splitlines(), Path(new_path).read_text().splitlines()
+    n_diff = sum(a != b for a, b in zip(saved, new)) + abs(len(saved) - len(new))
+    report(n_diff == 0, piece, system, f'{path.name}: ' + ('identical' if n_diff == 0 else f'{n_diff} lines differ'))
+
+
+def check_rmsf(system_dir, tmp, baseline):
+    """rmsf.get_per_rep_rmsf against the notebook's rmsf/*.npy, and the replica-mean B-factor pdb."""
+    if baseline is None:
+        report(False, 'rmsf', system_dir.name, 'needs --baseline')
+        return
+    name, prefix = system_dir.name, baseline_prefix(system_dir)
+    ref, rep_list = load.make_universe(*notebook_paths(system_dir))
+    chains = load.protomer_chains(NRES, 1 if name.endswith('monomer') else 2)
+    result = rmsf.get_per_rep_rmsf(rep_list, ref, chains)
+    # notebook file names: <prefix>_global_rmsf.npy, and for dimers _chain_a/_chain_b_rmsf.npy
+    files = {'global': f'{prefix}_global_rmsf.npy'}
+    if len(chains) > 1:
+        files.update({'A': f'{prefix}_chain_a_rmsf.npy', 'B': f'{prefix}_chain_b_rmsf.npy'})
+    if sorted(result) != sorted(files):
+        report(False, 'rmsf', name, f'keys {sorted(result)}, expected {sorted(files)}')
+    for key, file_name in files.items():
+        if key in result:
+            compare_npy('rmsf', name, Path(baseline) / 'rmsf' / file_name, result[key])
+
+    # B-factor pdb of the replica mean (dimers: chain A then chain B), as the notebook writes it
+    mean = rmsf.replica_mean(result, chains)
+    values = mean['global'] if len(chains) == 1 else np.concatenate([mean[c] for c, _, _ in chains])
+    pdb = Path(tmp) / f'{prefix}_rmsf_bfactor.pdb'
+    rmsf.save_rmsf_pdb(ref, str(pdb), values, extra_sel='resname NRM')
+    compare_text('rmsf', name, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, pdb)
+    rmsf_store[prefix] = (ref, mean, chains)
+
+
+def check_rmsf_ratios(tmp, baseline):
+    """
+    The notebook's RMSF ratios (cell 24) for the systems checked: dimer/monomer of the same ligand, bound/apo
+    monomer, bound/apo dimer chain by chain (and its B-factor pdb). dimer_asym ratios need the ligand chain,
+    which the project decides, so they are not checked here.
+    """
+    if baseline is None:
+        return
+    ratio_dir = Path(baseline) / 'rmsf' / 'ratios'
+    computed = {}
+    for prefix, (ref, mean, chains) in rmsf_store.items():
+        ligand, state = prefix.split('_', 1)
+        mono, apo_mono, apo_dim = rmsf_store.get(f'{ligand}_monomer'), rmsf_store.get('apo_monomer'), rmsf_store.get('apo_dimer')
+        if state == 'monomer' and ligand != 'apo' and apo_mono:
+            computed[f'{prefix}_bound_apo'] = (ref, mean['global'] / apo_mono[1]['global'])
+        if state == 'dimer':
+            if mono:
+                computed[f'{prefix}_dimer_monomer'] = (ref, rmsf.chain_ratio(mean['A'], mean['B'], mono[1]['global'], mono[1]['global']))
+            if ligand != 'apo' and apo_dim:
+                computed[f'{prefix}_bound_apo'] = (ref, rmsf.chain_ratio(mean['A'], mean['B'], apo_dim[1]['A'], apo_dim[1]['B']))
+    for key, (ref, arr) in computed.items():
+        compare_npy('ratio', key, ratio_dir / f'{key}_rmsf_ratio.npy', arr)
+        if key.endswith('dimer_bound_apo'):
+            pdb = Path(tmp) / f'{key}_ratio_bfactor.pdb'
+            rmsf.save_rmsf_pdb(ref, str(pdb), np.concatenate([arr[:, 0], arr[:, 1]]), extra_sel='resname NRM')
+            compare_text('ratio', key, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, pdb)
+    not_checked = sorted(f.name for f in ratio_dir.glob('*_rmsf_ratio.npy') if f.name[:-len('_rmsf_ratio.npy')] not in computed)
+    if not_checked:
+        print(f'      (baseline ratios not checked: {", ".join(not_checked)})')
+
+
+PIECES = {'load': check_load, 'rmsd': check_rmsd, 'rmsf': check_rmsf}
+CROSS_SYSTEM = {'rmsf': check_rmsf_ratios}   # run once, after every system
 
 
 def main():
@@ -196,6 +268,12 @@ def main():
                     PIECES[piece](system_dir, tmp, args.baseline)
                 except Exception as error:   # a crash is a FAIL of that piece, the others still run
                     report(False, piece, system_dir.name, f'{type(error).__name__}: {error}')
+        for piece in pieces:
+            if piece in CROSS_SYSTEM:
+                try:
+                    CROSS_SYSTEM[piece](tmp, args.baseline)
+                except Exception as error:
+                    report(False, piece, 'ratios', f'{type(error).__name__}: {error}')
 
     n_fail = sum(status == 'FAIL' for status, *_ in results)
     print(f'\n{len(results) - n_fail} PASS, {n_fail} FAIL')
