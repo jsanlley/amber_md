@@ -10,8 +10,8 @@ RMSF of each production replica by residue (CA atoms), replica means, RMSF ratio
 
 Ported from the TRJ-01 notebook (get_per_rep_rmsf, the replica means, chain_ratio, normalize, rank_residues,
 save_rmsf_pdb); the notebook took (ligand, state) and saved the arrays itself, here the chains are an
-argument and the caller saves. get_per_rep_rmsf repeats the notebook's calls in the same order, so the
-output equals the notebook's to the last bit (see its docstring). The amber_md run scripts write backbone
+argument and the caller saves. get_per_rep_rmsf aligns each replica once, on a copy (see its docstring;
+the faithful port is commit f2f1605). The amber_md run scripts write backbone
 RMSF by residue (processed/prod/rmsf/dat/), a different quantity.
 Needs MDAnalysis and numpy.
 """
@@ -26,7 +26,7 @@ def get_per_rep_rmsf(rep_list, ref, chains, fit='backbone and name CA', atoms='n
     """
     RMSF of each replica by residue, after aligning the trajectory on `fit` to ref.
 
-    rep_list : one Universe per replica (load.make_universe)
+    rep_list : one Universe per replica (load.make_universe); not modified
     ref      : the reference Universe at its current frame (load.make_universe: frame 0 of replica 1)
     chains   : [(name, first resid, last resid), ...] (load.protomer_chains)
     fit      : alignment selection (default 'backbone and name CA')
@@ -35,32 +35,23 @@ def get_per_rep_rmsf(rep_list, ref, chains, fit='backbone and name CA', atoms='n
     Returns {'global': (replicas, residues)} for one protomer; with several, also one entry per chain
     ('A', 'B', ...). 'global' covers resid <first of the first chain>-<last of the last chain>.
 
-    Faithful port of the notebook, with two side effects kept on purpose (to be revisited in a separate change):
-    - AlignTraj(in_memory=True) loads each replica into memory and replaces its coordinates with the aligned
-      ones: the Universes in rep_list are modified (distances are not affected; RMSD is computed on its own fit).
-    - AverageStructure(...).run() looks unused, but once a replica is in memory it re-fits the in-memory
-      coordinates again, so each selection after the first (the chains) is measured after one more fit.
+    Each replica is copied and aligned once, in memory, and every selection is measured on that copy.
+    Changed from the notebook (which repeated AverageStructure + AlignTraj in place for each selection, so
+    the chains were measured after extra fits and rep_list was overwritten): 'global' is identical to the
+    notebook's, the chains differ only at floating-point level (tests/check_traj_analysis.py reports it).
     """
-    # Calculate the RMSF for a given replica
-    def calc_rmsf(rep, ref, sel):
-        align.AverageStructure(rep, ref, select=fit, ref_frame=0).run()
-        align.AlignTraj(rep, ref, select=fit, in_memory=True).run()
-        c_alphas = rep.select_atoms(sel)
-        R = rms.RMSF(c_alphas).run()
-        return R.results.rmsf
-
-    def get_rmsf(sel):
-        rmsf_list = []  # append rmsf's here
-        for rep in rep_list:  # iterate over replicas
-            rmsf_list.append(calc_rmsf(rep, ref, sel))
-        return np.array(rmsf_list)  # (replicas, residues)
-
-    # same order as the notebook: whole protein first, then each chain
-    result = {'global': get_rmsf(resid_selection(chains[0][1], chains[-1][2], atoms))}
+    selections = {'global': resid_selection(chains[0][1], chains[-1][2], atoms)}
     if len(chains) > 1:
-        for name, first, last in chains:
-            result[name] = get_rmsf(resid_selection(first, last, atoms))
-    return result
+        selections.update({name: resid_selection(first, last, atoms) for name, first, last in chains})
+
+    rmsf_lists = {key: [] for key in selections}  # append rmsf's here
+    for rep in rep_list:  # iterate over replicas
+        aligned = rep.copy()  # the caller's Universe keeps its own coordinates
+        align.AlignTraj(aligned, ref, select=fit, in_memory=True).run()
+        for key, sel in selections.items():
+            rmsf_lists[key].append(rms.RMSF(aligned.select_atoms(sel)).run().results.rmsf)
+        del aligned  # one replica in memory at a time
+    return {key: np.array(values) for key, values in rmsf_lists.items()}  # (replicas, residues)
 
 
 def replica_mean(result, chains):

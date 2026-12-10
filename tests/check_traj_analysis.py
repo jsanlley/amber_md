@@ -132,14 +132,18 @@ def baseline_prefix(system_dir):
     return name[len('mpro_'):] if name.startswith('mpro_') else name
 
 
-def compare_npy(piece, system, path, array):
-    """PASS when array equals the saved baseline array exactly."""
+RMSF_ATOL = 1e-4    # Å; rmsf.py aligns once instead of the notebook's repeated fits: chains (and ratios) within this
+
+def compare_npy(piece, system, path, array, atol=None):
+    """PASS when array equals the saved baseline array exactly, or (atol given) within atol; the largest difference is reported."""
     if not path.exists():
         report(False, piece, system, f'baseline missing: {path.name}')
         return
     saved = np.load(path)
     if saved.shape == array.shape and np.array_equal(saved, array):
         report(True, piece, system, f'{path.name} {array.shape} identical')
+    elif atol is not None and saved.shape == array.shape and np.allclose(saved, array, rtol=0, atol=atol):
+        report(True, piece, system, f'{path.name} {array.shape} within {atol:g}: max |difference| {np.abs(saved - array).max():.3g}')
     elif saved.shape != array.shape:
         report(False, piece, system, f'{path.name}: shape {array.shape}, baseline {saved.shape}')
     else:
@@ -166,14 +170,27 @@ def check_rmsd(system_dir, tmp, baseline):
             compare_npy('rmsd', name, Path(baseline) / 'rmsd' / file_name, result[key])
 
 
-def compare_text(piece, system, path, new_path):
-    """PASS when the written file equals the saved baseline file, line by line."""
+def compare_text(piece, system, path, new_path, bfactor_atol=None):
+    """
+    PASS when the written file equals the saved baseline file, line by line. With bfactor_atol, pdb lines that
+    differ only in the B-factor column (columns 61-66, two decimals) pass when the values differ by at most bfactor_atol.
+    """
     if not path.exists():
         report(False, piece, system, f'baseline missing: {path.name}')
         return
     saved, new = path.read_text().splitlines(), Path(new_path).read_text().splitlines()
-    n_diff = sum(a != b for a, b in zip(saved, new)) + abs(len(saved) - len(new))
-    report(n_diff == 0, piece, system, f'{path.name}: ' + ('identical' if n_diff == 0 else f'{n_diff} lines differ'))
+    differing = [(a, b) for a, b in zip(saved, new) if a != b]
+    n_bad = abs(len(saved) - len(new))
+    for a, b in differing:
+        same_rest = a[:60] == b[:60] and a[66:] == b[66:]
+        if not (bfactor_atol is not None and same_rest and abs(float(a[60:66]) - float(b[60:66])) <= bfactor_atol + 1e-9):
+            n_bad += 1
+    if n_bad:
+        report(False, piece, system, f'{path.name}: {n_bad} lines differ')
+    elif differing:
+        report(True, piece, system, f'{path.name}: {len(differing)} B-factors differ by the last digit, rest identical')
+    else:
+        report(True, piece, system, f'{path.name}: identical')
 
 
 def check_rmsf(system_dir, tmp, baseline):
@@ -192,15 +209,15 @@ def check_rmsf(system_dir, tmp, baseline):
     if sorted(result) != sorted(files):
         report(False, 'rmsf', name, f'keys {sorted(result)}, expected {sorted(files)}')
     for key, file_name in files.items():
-        if key in result:
-            compare_npy('rmsf', name, Path(baseline) / 'rmsf' / file_name, result[key])
+        if key in result:   # 'global' must be identical; the chains are measured after fewer fits than in the notebook
+            compare_npy('rmsf', name, Path(baseline) / 'rmsf' / file_name, result[key], atol=None if key == 'global' else RMSF_ATOL)
 
     # B-factor pdb of the replica mean (dimers: chain A then chain B), as the notebook writes it
     mean = rmsf.replica_mean(result, chains)
     values = mean['global'] if len(chains) == 1 else np.concatenate([mean[c] for c, _, _ in chains])
     pdb = Path(tmp) / f'{prefix}_rmsf_bfactor.pdb'
     rmsf.save_rmsf_pdb(ref, str(pdb), values, extra_sel='resname NRM')
-    compare_text('rmsf', name, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, pdb)
+    compare_text('rmsf', name, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, pdb, bfactor_atol=0.01)
     rmsf_store[prefix] = (ref, mean, chains)
 
 
@@ -225,11 +242,11 @@ def check_rmsf_ratios(tmp, baseline):
             if ligand != 'apo' and apo_dim:
                 computed[f'{prefix}_bound_apo'] = (ref, rmsf.chain_ratio(mean['A'], mean['B'], apo_dim[1]['A'], apo_dim[1]['B']))
     for key, (ref, arr) in computed.items():
-        compare_npy('ratio', key, ratio_dir / f'{key}_rmsf_ratio.npy', arr)
+        compare_npy('ratio', key, ratio_dir / f'{key}_rmsf_ratio.npy', arr, atol=RMSF_ATOL)
         if key.endswith('dimer_bound_apo'):
             pdb = Path(tmp) / f'{key}_ratio_bfactor.pdb'
             rmsf.save_rmsf_pdb(ref, str(pdb), np.concatenate([arr[:, 0], arr[:, 1]]), extra_sel='resname NRM')
-            compare_text('ratio', key, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, pdb)
+            compare_text('ratio', key, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, pdb, bfactor_atol=0.01)
     not_checked = sorted(f.name for f in ratio_dir.glob('*_rmsf_ratio.npy') if f.name[:-len('_rmsf_ratio.npy')] not in computed)
     if not_checked:
         print(f'      (baseline ratios not checked: {", ".join(not_checked)})')
