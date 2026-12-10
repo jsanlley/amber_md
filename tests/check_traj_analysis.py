@@ -1,0 +1,166 @@
+#!/usr/bin/env python
+"""
+Check the traj_analysis modules against the TRJ-01 trajectory-analysis notebook they were ported from:
+one check per piece, PASS/FAIL per system. Pieces are added as they are ported (load first; rmsd, rmsf,
+distances and pca compare with the notebook's saved arrays, given with --baseline).
+
+Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [--only PIECE,...]
+  data_dir    trajectories in the notebook's layout: <data_dir>/<ligand folder>/<system>/ holding
+              <system>_dry.prmtop and <system>_prod_aligned_dry_{1,2,3}.nc
+  --baseline  the notebook's output folder (OUT) from a run on the same systems (needed from the rmsd check on)
+  --systems   <ligand folder>/<system>, comma separated (default: the MPro test set below)
+  --only      run these pieces only (default: all): load
+Exit status: 0 = all PASS, 1 = a FAIL, 2 = bad arguments
+
+The load check does not need the baseline: it builds a temporary model folder with the amber_md layout
+(processed/<system>_dry.prmtop, processed/prod/trajectories/<system>_rep<N>_prod_aligned_dry.nc) as symlinks
+to the given trajectories, finds them with load.amber_md_paths, and compares what load returns with the
+notebook's own loading (one Universe per replica, reference = frame 0 of replica 1). Nothing is written
+outside the temporary folder.
+
+Run with the Python of the analysis environment (MDAnalysis, numpy), e.g.
+    ~/conda/envs/mpro-legacy/bin/python tests/check_traj_analysis.py <project>/data/md
+"""
+
+import argparse
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import MDAnalysis as mda
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+from traj_analysis import load  # noqa: E402
+
+DEFAULT_SYSTEMS = ['mpro_apo/mpro_apo_monomer', 'mpro_apo/mpro_apo_dimer', 'mpro_nirm/mpro_nirm_dimer']
+N_REPLICAS = 3
+NRES = 306          # residues per protomer of the test systems
+
+results = []        # (status, piece, system, message)
+
+
+def report(ok, piece, system, message):
+    status = 'PASS' if ok else 'FAIL'
+    results.append((status, piece, system, message))
+    print(f'{status}  {piece:<6} {system:<28} {message}')
+
+
+def notebook_paths(system_dir):
+    """The notebook's replica_paths (cell 5) without its project-specific replica-1 override."""
+    name = system_dir.name
+    top = system_dir / f'{name}_dry.prmtop'
+    reps = [system_dir / f'{name}_prod_aligned_dry_{r}.nc' for r in range(1, N_REPLICAS + 1)]
+    return str(top), [str(r) for r in reps]
+
+
+def amber_md_tree(tmp, name, top, reps, rep_numbers=None):
+    """A model folder with the amber_md processed/ layout, made of symlinks to top and reps."""
+    model = Path(tmp) / f'{name}_model' / 'md'
+    traj_dir = model / 'processed' / 'prod' / 'trajectories'
+    traj_dir.mkdir(parents=True)
+    os.symlink(top, model / 'processed' / f'{name}_dry.prmtop')
+    for n, rep in zip(rep_numbers or range(1, len(reps) + 1), reps):
+        os.symlink(rep, traj_dir / f'{name}_rep{n}_prod_aligned_dry.nc')
+    return model
+
+
+def check_load(system_dir, tmp):
+    """load.py against the notebook's loading, through an amber_md-layout folder."""
+    name = system_dir.name
+    nb_top, nb_reps = notebook_paths(system_dir)
+
+    # amber_md_paths finds the same files, in replica order, with the system taken from the prmtop name
+    model = amber_md_tree(tmp, name, nb_top, nb_reps)
+    top, reps = load.amber_md_paths(model)
+    same_files = (os.path.realpath(top) == os.path.realpath(nb_top)
+                  and [os.path.realpath(r) for r in reps] == [os.path.realpath(r) for r in nb_reps])
+    report(same_files, 'load', name, f'amber_md_paths -> {len(reps)} replicas, same files as the notebook')
+
+    # replicas numbered 1, 2, 10 come back in that order (numeric, not alphabetical)
+    order_model = amber_md_tree(tmp, f'{name}_order', nb_top, [nb_reps[0], nb_reps[1], nb_reps[2]], [1, 2, 10])
+    _, order_reps = load.amber_md_paths(order_model, system=f'{name}_order')
+    order = [Path(r).name.split('_rep')[1].split('_')[0] for r in order_reps]
+    report(order == ['1', '2', '10'], 'load', name, f'replica order {order}')
+
+    # make_universe equals the notebook's universes: atoms, frames, coordinates of the first and last frames
+    ref, rep_list = load.make_universe(top, reps)
+    nb_ref = mda.Universe(nb_top, nb_reps[0])
+    nb_list = [mda.Universe(nb_top, r) for r in nb_reps]
+    ok, notes = True, []
+    for i, (rep, nb_rep) in enumerate(zip(rep_list, nb_list), start=1):
+        if rep.atoms.n_atoms != nb_rep.atoms.n_atoms or len(rep.trajectory) != len(nb_rep.trajectory):
+            ok = False
+            notes.append(f'rep {i}: atoms/frames differ')
+            continue
+        for frame in (0, len(rep.trajectory) - 1):
+            rep.trajectory[frame]
+            nb_rep.trajectory[frame]
+            if not np.array_equal(rep.atoms.positions, nb_rep.atoms.positions):
+                ok = False
+                notes.append(f'rep {i} frame {frame}: coordinates differ')
+    ref.trajectory[0]
+    nb_ref.trajectory[0]
+    ok = ok and np.array_equal(ref.atoms.positions, nb_ref.atoms.positions)
+    frames = [len(rep.trajectory) for rep in rep_list]
+    report(ok, 'load', name, f'make_universe: {rep_list[0].atoms.n_atoms} atoms, frames {frames}; ' + ('; '.join(notes) or 'first/last frames identical'))
+
+    # make_combined_universe chains the replicas; common_frames is the shortest replica
+    combined = load.make_combined_universe(top, reps)
+    report(len(combined.trajectory) == sum(frames), 'load', name, f'make_combined_universe: {len(combined.trajectory)} frames')
+    report(load.common_frames(rep_list, name) == min(frames), 'load', name, f'common_frames: {min(frames)}')
+
+    # frames_to_ns as the notebook (PS_PER_FRAME = 1000)
+    report(np.array_equal(load.frames_to_ns(frames[0]), np.arange(frames[0]) * 1000 / 1000), 'load', name,
+           f'frames_to_ns: 0 .. {load.frames_to_ns(frames[0])[-1]:g} ns')
+
+    # protomer_chains reproduces resid 1-306 / 307-612 (dimers) and 1-306 (monomers): 306 CA atoms per chain
+    n_protomers = 1 if name.endswith('monomer') else 2
+    chains = load.protomer_chains(NRES, n_protomers)
+    expected = [('A', 1, 306)] if n_protomers == 1 else [('A', 1, 306), ('B', 307, 612)]
+    n_ca = [len(ref.select_atoms(f'resid {first}-{last} and name CA')) for _, first, last in chains]
+    report(chains == expected and n_ca == [NRES] * n_protomers, 'load', name, f'protomer_chains {chains}: CA per chain {n_ca}')
+
+
+PIECES = {'load': check_load}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('data_dir')
+    parser.add_argument('--baseline')
+    parser.add_argument('--systems', default=','.join(DEFAULT_SYSTEMS))
+    parser.add_argument('--only', default=','.join(PIECES))
+    args = parser.parse_args()
+
+    data_dir = Path(args.data_dir)
+    pieces = args.only.split(',')
+    unknown = [p for p in pieces if p not in PIECES]
+    if not data_dir.is_dir() or unknown:
+        print(f'not a directory: {data_dir}' if not data_dir.is_dir() else f'unknown piece(s): {unknown}', file=sys.stderr)
+        return 2
+    if args.baseline and not Path(args.baseline).is_dir():
+        print(f'not a directory: {args.baseline}', file=sys.stderr)
+        return 2
+
+    with tempfile.TemporaryDirectory(prefix='check_traj_analysis_') as tmp:
+        for system in args.systems.split(','):
+            system_dir = data_dir / system
+            if not system_dir.is_dir():
+                report(False, '-', system, f'not found: {system_dir}')
+                continue
+            for piece in pieces:
+                try:
+                    PIECES[piece](system_dir, tmp)
+                except Exception as error:   # a crash is a FAIL of that piece, the others still run
+                    report(False, piece, system_dir.name, f'{type(error).__name__}: {error}')
+
+    n_fail = sum(status == 'FAIL' for status, *_ in results)
+    print(f'\n{len(results) - n_fail} PASS, {n_fail} FAIL')
+    return 1 if n_fail else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

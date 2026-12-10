@@ -27,6 +27,7 @@ NEWPDB.PDB
 # OS / editor junk
 .DS_Store
 .ipynb_checkpoints/
+__pycache__/
 \#*\#
 
 # separate repo / superseded scripts
