@@ -129,8 +129,9 @@ def save_rmsf_pdb(u, pdb_path, rmsf, extra_sel=None, chains=None):
                 with chains, the pdb gets them, residues are numbered within their chain (chain B 307-612 -> 1-306,
                 so NRM 451 is NRM 145 of chain B) and a TER record ends each chain. Protein residues after the last
                 chain (e.g. the capped substrate peptides of the MPro nat systems, ACE ... NME) get chains of their
-                own, the next free letters (C, D, ...), one per peptide, numbered from 1; their B-factor is 0 (no
-                value in rmsf). This is done on a copy of u, so u keeps its numbering.
+                own, one per peptide, numbered from 1, from chain C on (also in monomers, so B is always a
+                protomer) or after the last protomer chain; their B-factor is 0 (no value in rmsf).
+                This is done on a copy of u, so u keeps its numbering.
                 Without chains: chain X, topology numbering (as the TRJ-01 notebook wrote).
     """
     if chains:
@@ -151,7 +152,8 @@ def save_rmsf_pdb(u, pdb_path, rmsf, extra_sel=None, chains=None):
             group = u.select_atoms(f'resid {first}-{last}')
             group.chainIDs = name
             group.residues.resids = group.residues.resids - (first - 1)
-        free = [c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if c not in {name for name, _, _ in chains}]
+        start = max('C', chr(ord(max(name for name, _, _ in chains)) + 1))
+        free = [c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if c >= start]
         for name, peptide in zip(free, peptides):
             for number, res in enumerate(peptide, start=1):
                 res.atoms.chainIDs = name
