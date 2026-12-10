@@ -1,15 +1,14 @@
 #!/usr/bin/env python
 """
 Check the traj_analysis modules against the TRJ-01 trajectory-analysis notebook they were ported from:
-one check per piece, PASS/FAIL per system. Pieces are added as they are ported (load, rmsd, rmsf,
-distances; then pca). From rmsd on, a piece compares with the notebook's saved arrays (--baseline).
+one check per piece, PASS/FAIL per system: load, rmsd, rmsf, distances, pca (PCA projections and free energy). From rmsd on, a piece compares with the notebook's saved arrays (--baseline).
 
 Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [--only PIECE,...]
   data_dir    trajectories in the notebook's layout: <data_dir>/<ligand folder>/<system>/ holding
               <system>_dry.prmtop and <system>_prod_aligned_dry_{1,2,3}.nc
   --baseline  the notebook's output folder (OUT) from a run on the same systems (needed from the rmsd check on)
   --systems   <ligand folder>/<system>, comma separated (default: the MPro test set below)
-  --only      run these pieces only (default: all): load, rmsd, rmsf, distances (all but load need --baseline;
+  --only      run these pieces only (default: all): load, rmsd, rmsf, distances, pca (all but load need --baseline;
               the rmsf ratios combine systems, e.g. nirm dimer / apo dimer, so give all the systems they need)
 Exit status: 0 = all PASS, 1 = a FAIL, 2 = bad arguments
 
@@ -34,13 +33,17 @@ import MDAnalysis as mda
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
-from traj_analysis import load, rmsd, rmsf, distances  # noqa: E402
+from traj_analysis import load, rmsd, rmsf, distances, pca  # noqa: E402
 
 DEFAULT_SYSTEMS = ['mpro_apo/mpro_apo_monomer', 'mpro_apo/mpro_apo_dimer', 'mpro_nirm/mpro_nirm_dimer']
 N_REPLICAS = 3
 NRES = 306          # residues per protomer of the test systems
 PAIRS = [(41, 145), (129, 290), (166, 1, True), (4, 290, True)]   # the notebook's PAIRS (INTERCHAIN = False)
 LETTERS = {'NRM': 'C'}   # covalent Cys145 + nirmatrelvir, labelled C145 as in the notebook
+# the notebook's default PCA_REGIONS and their ranges (active_site_loops: utils.selections, merged by selection_dict_to_ranges)
+PCA_RANGES = {'backbone': [(1, 306)], 'domain3': [(201, 306)],
+              'active_site_loops': [(1, 20), (39, 55), (110, 200), (290, 306)],
+              'interface': [(1, 14), (109, 172), (290, 306)]}
 
 results = []        # (status, piece, system, message)
 rmsf_store = {}     # baseline prefix -> (ref, replica means, chains), for the cross-system RMSF checks
@@ -272,7 +275,48 @@ def check_distances(system_dir, tmp, baseline):
         compare_npy('dist', name, dist_dir / safe / f'{prefix}_{safe}.npy', arr)
 
 
-PIECES = {'load': check_load, 'rmsd': check_rmsd, 'rmsf': check_rmsf, 'distances': check_distances}
+def compare_pca(system, path, space):
+    """PASS when the projections equal the baseline, exactly or up to the sign of each component (an eigenvector's sign is arbitrary)."""
+    if not path.exists():
+        report(False, 'pca', system, f'baseline missing: {path.name}')
+        return
+    saved = np.load(path)
+    if saved.shape != space.shape:
+        report(False, 'pca', system, f'{path.name}: shape {space.shape}, baseline {saved.shape} (number of PCs differs?)')
+    elif np.array_equal(saved, space):
+        report(True, 'pca', system, f'{path.name} {space.shape} identical')
+    elif np.allclose(np.abs(saved), np.abs(space), rtol=0, atol=1e-6):
+        report(True, 'pca', system, f'{path.name} {space.shape} equal up to the sign of a component')
+    else:
+        report(False, 'pca', system, f'{path.name}: max |difference| of |values| {np.abs(np.abs(saved) - np.abs(space)).max():.3g}')
+
+
+def check_pca(system_dir, tmp, baseline):
+    """pca.calc_pca and pca.free_energy against the notebook's pca/*_pca.npy and pca/free_energy/*.npz."""
+    if baseline is None:
+        report(False, 'pca', system_dir.name, 'needs --baseline')
+        return
+    name, prefix = system_dir.name, baseline_prefix(system_dir)
+    u = load.make_combined_universe(*notebook_paths(system_dir))
+    chains = [('monomer', 0)] if name.endswith('monomer') else [('A', 0), ('B', NRES)]
+    for chain, offset in chains:
+        spaces = pca.calc_pca(u, {region: pca.region_selection(ranges, offset) for region, ranges in PCA_RANGES.items()})
+        for region, space in spaces.items():
+            compare_pca(name, Path(baseline) / 'pca' / f'{prefix}_{chain}_{region}_pca.npy', space)
+            # free energy: the notebook names monomers <ligand>_<state>_<region>, dimers <ligand>_<state>_<chain>_<region>
+            stem = f'{prefix}_{region}' if chain == 'monomer' else f'{prefix}_{chain}_{region}'
+            npz = Path(baseline) / 'pca' / 'free_energy' / f'{stem}_free_energy.npz'
+            if not npz.exists():
+                report(False, 'fe', name, f'baseline missing: {npz.name}')
+                continue
+            centers, F, _ = pca.free_energy(space)
+            saved = np.load(npz)
+            same = (saved['centers'].shape == centers.shape and np.array_equal(saved['centers'], centers)
+                    and saved['F'].shape == F.shape and np.array_equal(saved['F'], F) and float(saved['temperature']) == 310)
+            report(same, 'fe', name, f'{npz.name}: {len(F)} bins ' + ('identical' if same else 'differ'))
+
+
+PIECES = {'load': check_load, 'rmsd': check_rmsd, 'rmsf': check_rmsf, 'distances': check_distances, 'pca': check_pca}
 CROSS_SYSTEM = {'rmsf': check_rmsf_ratios}   # run once, after every system
 
 
