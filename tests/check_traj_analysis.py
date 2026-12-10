@@ -2,6 +2,7 @@
 """
 Check the traj_analysis modules against the TRJ-01 trajectory-analysis notebook they were ported from:
 one check per piece, PASS/FAIL per system: load, rmsd, rmsf, distances, pca (PCA projections and free energy). From rmsd on, a piece compares with the notebook's saved arrays (--baseline).
+The store piece (reuse of saved results) needs no data: it runs once, on synthetic arrays in the temporary folder.
 
 Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [--only PIECE,...] [--template-out DIR]
   data_dir    trajectories in the notebook's layout: <data_dir>/<ligand folder>/<system>/ holding
@@ -11,7 +12,7 @@ Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [-
   --template-out  output folder (OUT) of the template notebook traj_analysis/trajectory_analysis.ipynb run on the same
               systems: every array and pdb it wrote is compared with the baseline file of the same name
               (with --only template, nothing else runs)
-  --only      run these pieces only (default: all): load, rmsd, rmsf, distances, pca (all but load need --baseline;
+  --only      run these pieces only (default: all): load, rmsd, rmsf, distances, pca, store (rmsd to pca need --baseline;
               the rmsf ratios combine systems, e.g. nirm dimer / apo dimer, so give all the systems they need)
 Exit status: 0 = all PASS, 1 = a FAIL, 2 = bad arguments
 
@@ -36,7 +37,7 @@ import MDAnalysis as mda
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
-from traj_analysis import load, rmsd, rmsf, distances, pca  # noqa: E402
+from traj_analysis import load, rmsd, rmsf, distances, pca, store  # noqa: E402
 
 DEFAULT_SYSTEMS = ['mpro_apo/mpro_apo_monomer', 'mpro_apo/mpro_apo_dimer', 'mpro_nirm/mpro_nirm_dimer']
 N_REPLICAS = 3
@@ -323,8 +324,44 @@ def check_pca(system_dir, tmp, baseline):
             report(same, 'fe', name, f'{npz.name}: {len(F)} bins ' + ('identical' if same else 'differ'))
 
 
+def check_store(tmp):
+    """
+    store.load_or_compute on synthetic arrays: computed when missing, reused when saved (compute not called, same arrays),
+    RECOMPUTE by name or True, a partly saved set computed again, REUSE_FROM read in place, provenance.tsv written.
+    """
+    out, promoted = Path(tmp) / 'store' / 'out', Path(tmp) / 'store' / 'promoted'
+    calls = []
+    def compute():
+        calls.append(1)
+        return {'global': np.arange(6.).reshape(2, 3), 'A': np.ones((2, 3)), 'unsaved': np.zeros(1)}
+    files = {'global': 'rmsd/x_global.npy', 'A': 'rmsd/x_chain_a.npy'}
+    run = lambda recompute=(), reuse_from=(), f=files: store.load_or_compute('rmsd', f, compute, str(out), reuse_from, recompute, label='x')
+
+    first = run()
+    report(len(calls) == 1 and sorted(first) == ['A', 'global'] and all((out / rel).exists() for rel in files.values()),
+           'store', 'synthetic', 'missing: computed, saved, only the keys of files returned')
+    second = run()
+    report(len(calls) == 1 and all(np.array_equal(first[k], second[k]) for k in files), 'store', 'synthetic', 'saved: reused, compute not called, same arrays')
+    run(recompute=['pca'])
+    report(len(calls) == 1, 'store', 'synthetic', 'RECOMPUTE naming another analysis: reused')
+    run(recompute=['rmsd'])
+    run(recompute=True)
+    report(len(calls) == 3, 'store', 'synthetic', 'RECOMPUTE by name and True: computed')
+    (out / files['A']).unlink()
+    run()
+    report(len(calls) == 4 and (out / files['A']).exists(), 'store', 'synthetic', 'partly saved set: computed again as a whole')
+    (promoted / 'rmsd').mkdir(parents=True)
+    np.save(promoted / 'rmsd' / 'y_global.npy', np.full(4, 7.))
+    reused = run(reuse_from=[str(promoted)], f={'global': 'rmsd/y_global.npy'})
+    report(len(calls) == 4 and reused['global'][0] == 7 and not (out / 'rmsd' / 'y_global.npy').exists(),
+           'store', 'synthetic', 'REUSE_FROM: read in place, nothing copied to OUT')
+    lines = (out / store.PROVENANCE).read_text().splitlines()
+    report(lines[0].startswith('file\t') and len(lines) == 1 + 2 * 4, 'store', 'synthetic', f'provenance.tsv: {len(lines) - 1} lines (2 files x 4 computes)')
+
+
 PIECES = {'load': check_load, 'rmsd': check_rmsd, 'rmsf': check_rmsf, 'distances': check_distances, 'pca': check_pca}
 CROSS_SYSTEM = {'rmsf': check_rmsf_ratios}   # run once, after every system
+STANDALONE = {'store': check_store}           # need no data, run once
 
 
 def check_template(template_out, baseline):
@@ -393,13 +430,15 @@ def main():
     parser.add_argument('data_dir')
     parser.add_argument('--baseline')
     parser.add_argument('--systems', default=','.join(DEFAULT_SYSTEMS))
-    parser.add_argument('--only', default=','.join(PIECES))
+    parser.add_argument('--only', default=','.join([*PIECES, *STANDALONE]))
     parser.add_argument('--template-out')
     args = parser.parse_args()
 
     data_dir = Path(args.data_dir)
     pieces = [p for p in args.only.split(',') if p != 'template']
-    unknown = [p for p in pieces if p not in PIECES]
+    unknown = [p for p in pieces if p not in PIECES and p not in STANDALONE]
+    standalone = [p for p in pieces if p in STANDALONE]
+    pieces = [p for p in pieces if p in PIECES]
     if not data_dir.is_dir() or unknown:
         print(f'not a directory: {data_dir}' if not data_dir.is_dir() else f'unknown piece(s): {unknown}', file=sys.stderr)
         return 2
@@ -414,6 +453,11 @@ def main():
         check_template(args.template_out, args.baseline)
 
     with tempfile.TemporaryDirectory(prefix='check_traj_analysis_') as tmp:
+        for piece in standalone:
+            try:
+                STANDALONE[piece](tmp)
+            except Exception as error:
+                report(False, piece, 'synthetic', f'{type(error).__name__}: {error}')
         for system in (args.systems.split(',') if pieces else []):
             system_dir = data_dir / system
             if not system_dir.is_dir():

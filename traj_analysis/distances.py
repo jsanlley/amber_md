@@ -49,6 +49,38 @@ def safe_label(label):
     return label.replace("'", 'i')
 
 
+def pair_entries(u, pairs, chains, interchain=False, names=None, verbose=True):
+    """
+    The labels of the distances get_distances measures, each with its two residues in topology numbering:
+    {label: (resid 1, resid 2)}. Needs only the topology (u may be a Universe of the prmtop alone), so the
+    labels, and the file names built from them, are known before any trajectory is read.
+    Arguments as in get_distances; verbose prints the interchain pairs skipped for a monomer.
+    """
+    if len(chains) > 2:
+        raise ValueError('get_distances handles one protomer or a dimer')
+    offset = chains[1][1] - 1 if len(chains) == 2 else chains[0][2]   # resid shift from chain A to chain B (306 for MPro)
+    letters = residue_letters(u, names)
+
+    entries = {}   # label -> (resid 1, resid 2) in topology numbering
+    for pair in pairs:
+        a, b = pair[0], pair[1]
+        inter = pair[2] if len(pair) > 2 else interchain
+        base = f'{residue_label(a, letters, offset)}-{residue_label(b, letters, offset)}'
+        if len(chains) == 1:
+            if inter:
+                if verbose:
+                    print(f'interchain pair {base} skipped: monomer')
+                continue
+            entries[base] = (a, b)
+        elif inter:
+            entries[f'{residue_label(a, letters, offset)}-{residue_label(b + offset, letters, offset)}'] = (a, b + offset)   # e.g. S1-C145'
+            entries[f'{residue_label(b, letters, offset)}-{residue_label(a + offset, letters, offset)}'] = (b, a + offset)   # e.g. C145-S1'
+        else:
+            entries[f'{base}_{chains[0][0]}'] = (a, b)
+            entries[f'{base}_{chains[1][0]}'] = (a + offset, b + offset)
+    return entries
+
+
 def get_distances(rep_list, pairs, chains, interchain=False, names=None, label=''):
     """
     Distance between the CA atoms of residue pairs for each replica and frame.
@@ -64,29 +96,10 @@ def get_distances(rep_list, pairs, chains, interchain=False, names=None, label='
     Dimer: each pair in chain A and in chain B, labels ending in '_A' / '_B'; an interchain pair instead gives
     both cross-chain distances, res_a of chain A with res_b of chain B and res_b of chain A with res_a of chain B
     ((1, 145, True): "S1-C145'" and "C145-S1'").
+    Labels and residues come from pair_entries.
     Returns {label: (replicas, frames)}; all replicas are cut to the shortest one.
     """
-    if len(chains) > 2:
-        raise ValueError('get_distances handles one protomer or a dimer')
-    offset = chains[1][1] - 1 if len(chains) == 2 else chains[0][2]   # resid shift from chain A to chain B (306 for MPro)
-    letters = residue_letters(rep_list[0], names)
-
-    entries = {}   # label -> (resid 1, resid 2) in topology numbering
-    for pair in pairs:
-        a, b = pair[0], pair[1]
-        inter = pair[2] if len(pair) > 2 else interchain
-        base = f'{residue_label(a, letters, offset)}-{residue_label(b, letters, offset)}'
-        if len(chains) == 1:
-            if inter:
-                print(f'interchain pair {base} skipped: monomer')
-                continue
-            entries[base] = (a, b)
-        elif inter:
-            entries[f'{residue_label(a, letters, offset)}-{residue_label(b + offset, letters, offset)}'] = (a, b + offset)   # e.g. S1-C145'
-            entries[f'{residue_label(b, letters, offset)}-{residue_label(a + offset, letters, offset)}'] = (b, a + offset)   # e.g. C145-S1'
-        else:
-            entries[f'{base}_{chains[0][0]}'] = (a, b)
-            entries[f'{base}_{chains[1][0]}'] = (a + offset, b + offset)
+    entries = pair_entries(rep_list[0], pairs, chains, interchain, names)
 
     n_frames = common_frames(rep_list, label)
     dist = {lab: [] for lab in entries}
