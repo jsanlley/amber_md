@@ -1,15 +1,15 @@
 #!/usr/bin/env python
 """
 Check the traj_analysis modules against the TRJ-01 trajectory-analysis notebook they were ported from:
-one check per piece, PASS/FAIL per system. Pieces are added as they are ported (load, rmsd, rmsf; then
-distances and pca). From rmsd on, a piece compares with the notebook's saved arrays (--baseline).
+one check per piece, PASS/FAIL per system. Pieces are added as they are ported (load, rmsd, rmsf,
+distances; then pca). From rmsd on, a piece compares with the notebook's saved arrays (--baseline).
 
 Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [--only PIECE,...]
   data_dir    trajectories in the notebook's layout: <data_dir>/<ligand folder>/<system>/ holding
               <system>_dry.prmtop and <system>_prod_aligned_dry_{1,2,3}.nc
   --baseline  the notebook's output folder (OUT) from a run on the same systems (needed from the rmsd check on)
   --systems   <ligand folder>/<system>, comma separated (default: the MPro test set below)
-  --only      run these pieces only (default: all): load, rmsd, rmsf (rmsd and rmsf need --baseline;
+  --only      run these pieces only (default: all): load, rmsd, rmsf, distances (all but load need --baseline;
               the rmsf ratios combine systems, e.g. nirm dimer / apo dimer, so give all the systems they need)
 Exit status: 0 = all PASS, 1 = a FAIL, 2 = bad arguments
 
@@ -34,11 +34,13 @@ import MDAnalysis as mda
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
-from traj_analysis import load, rmsd, rmsf  # noqa: E402
+from traj_analysis import load, rmsd, rmsf, distances  # noqa: E402
 
 DEFAULT_SYSTEMS = ['mpro_apo/mpro_apo_monomer', 'mpro_apo/mpro_apo_dimer', 'mpro_nirm/mpro_nirm_dimer']
 N_REPLICAS = 3
 NRES = 306          # residues per protomer of the test systems
+PAIRS = [(41, 145), (129, 290), (166, 1, True), (4, 290, True)]   # the notebook's PAIRS (INTERCHAIN = False)
+LETTERS = {'NRM': 'C'}   # covalent Cys145 + nirmatrelvir, labelled C145 as in the notebook
 
 results = []        # (status, piece, system, message)
 rmsf_store = {}     # baseline prefix -> (ref, replica means, chains), for the cross-system RMSF checks
@@ -252,7 +254,25 @@ def check_rmsf_ratios(tmp, baseline):
         print(f'      (baseline ratios not checked: {", ".join(not_checked)})')
 
 
-PIECES = {'load': check_load, 'rmsd': check_rmsd, 'rmsf': check_rmsf}
+def check_distances(system_dir, tmp, baseline):
+    """distances.get_distances against the notebook's distances/<label>/<prefix>_<label>.npy: same labels, identical arrays."""
+    if baseline is None:
+        report(False, 'dist', system_dir.name, 'needs --baseline')
+        return
+    name, prefix = system_dir.name, baseline_prefix(system_dir)
+    ref, rep_list = load.make_universe(*notebook_paths(system_dir))
+    chains = load.protomer_chains(NRES, 1 if name.endswith('monomer') else 2)
+    dist = distances.get_distances(rep_list, PAIRS, chains, names=LETTERS, label=name)
+    dist_dir = Path(baseline) / 'distances'
+    expected = sorted(d.name for d in dist_dir.iterdir() if (d / f'{prefix}_{d.name}.npy').exists())
+    found = sorted(distances.safe_label(lab) for lab in dist)
+    report(found == expected, 'dist', name, f'labels {found}' + ('' if found == expected else f', baseline {expected}'))
+    for lab, arr in dist.items():
+        safe = distances.safe_label(lab)
+        compare_npy('dist', name, dist_dir / safe / f'{prefix}_{safe}.npy', arr)
+
+
+PIECES = {'load': check_load, 'rmsd': check_rmsd, 'rmsf': check_rmsf, 'distances': check_distances}
 CROSS_SYSTEM = {'rmsf': check_rmsf_ratios}   # run once, after every system
 
 
