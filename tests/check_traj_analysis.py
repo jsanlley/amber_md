@@ -3,11 +3,14 @@
 Check the traj_analysis modules against the TRJ-01 trajectory-analysis notebook they were ported from:
 one check per piece, PASS/FAIL per system: load, rmsd, rmsf, distances, pca (PCA projections and free energy). From rmsd on, a piece compares with the notebook's saved arrays (--baseline).
 
-Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [--only PIECE,...]
+Usage: check_traj_analysis.py <data_dir> [--baseline DIR] [--systems SYS,...] [--only PIECE,...] [--template-out DIR]
   data_dir    trajectories in the notebook's layout: <data_dir>/<ligand folder>/<system>/ holding
               <system>_dry.prmtop and <system>_prod_aligned_dry_{1,2,3}.nc
   --baseline  the notebook's output folder (OUT) from a run on the same systems (needed from the rmsd check on)
   --systems   <ligand folder>/<system>, comma separated (default: the MPro test set below)
+  --template-out  output folder (OUT) of the template notebook traj_analysis/trajectory_analysis.ipynb run on the same
+              systems: every array and pdb it wrote is compared with the baseline file of the same name
+              (with --only template, nothing else runs)
   --only      run these pieces only (default: all): load, rmsd, rmsf, distances, pca (all but load need --baseline;
               the rmsf ratios combine systems, e.g. nirm dimer / apo dimer, so give all the systems they need)
 Exit status: 0 = all PASS, 1 = a FAIL, 2 = bad arguments
@@ -68,9 +71,9 @@ def amber_md_tree(tmp, name, top, reps, rep_numbers=None):
     model = Path(tmp) / f'{name}_model' / 'md'
     traj_dir = model / 'processed' / 'prod' / 'trajectories'
     traj_dir.mkdir(parents=True)
-    os.symlink(top, model / 'processed' / f'{name}_dry.prmtop')
+    os.symlink(os.path.abspath(top), model / 'processed' / f'{name}_dry.prmtop')   # absolute: data_dir may be given relative
     for n, rep in zip(rep_numbers or range(1, len(reps) + 1), reps):
-        os.symlink(rep, traj_dir / f'{name}_rep{n}_prod_aligned_dry.nc')
+        os.symlink(os.path.abspath(rep), traj_dir / f'{name}_rep{n}_prod_aligned_dry.nc')
     return model
 
 
@@ -138,6 +141,10 @@ def baseline_prefix(system_dir):
 
 
 RMSF_ATOL = 1e-4    # Å; rmsf.py aligns once instead of the notebook's repeated fits: chains (and ratios) within this
+# Å; RMSD, distances and whole-protein RMSF against the notebook baseline. The notebook computed them on coordinates its
+# RMSF step had already rotated in memory (distances always follow it; RMSD/RMSF when the kernel held aligned replicas),
+# so the baseline carries float32 rounding of ~1e-6 Å that the modules, working on unrotated coordinates, do not.
+BASELINE_ATOL = 1e-5
 
 def compare_npy(piece, system, path, array, atol=None):
     """PASS when array equals the saved baseline array exactly, or (atol given) within atol; the largest difference is reported."""
@@ -172,7 +179,7 @@ def check_rmsd(system_dir, tmp, baseline):
         report(False, 'rmsd', name, f'keys {sorted(result)}, expected {sorted(files)}')
     for key, file_name in files.items():
         if key in result:
-            compare_npy('rmsd', name, Path(baseline) / 'rmsd' / file_name, result[key])
+            compare_npy('rmsd', name, Path(baseline) / 'rmsd' / file_name, result[key], atol=BASELINE_ATOL)
 
 
 def compare_text(piece, system, path, new_path, bfactor_atol=None):
@@ -214,8 +221,8 @@ def check_rmsf(system_dir, tmp, baseline):
     if sorted(result) != sorted(files):
         report(False, 'rmsf', name, f'keys {sorted(result)}, expected {sorted(files)}')
     for key, file_name in files.items():
-        if key in result:   # 'global' must be identical; the chains are measured after fewer fits than in the notebook
-            compare_npy('rmsf', name, Path(baseline) / 'rmsf' / file_name, result[key], atol=None if key == 'global' else RMSF_ATOL)
+        if key in result:   # 'global' within BASELINE_ATOL; the chains are measured after fewer fits than in the notebook
+            compare_npy('rmsf', name, Path(baseline) / 'rmsf' / file_name, result[key], atol=BASELINE_ATOL if key == 'global' else RMSF_ATOL)
 
     # B-factor pdb of the replica mean (dimers: chain A then chain B), as the notebook writes it
     mean = rmsf.replica_mean(result, chains)
@@ -258,7 +265,7 @@ def check_rmsf_ratios(tmp, baseline):
 
 
 def check_distances(system_dir, tmp, baseline):
-    """distances.get_distances against the notebook's distances/<label>/<prefix>_<label>.npy: same labels, identical arrays."""
+    """distances.get_distances against the notebook's distances/<label>/<prefix>_<label>.npy: same labels, arrays within BASELINE_ATOL."""
     if baseline is None:
         report(False, 'dist', system_dir.name, 'needs --baseline')
         return
@@ -272,7 +279,7 @@ def check_distances(system_dir, tmp, baseline):
     report(found == expected, 'dist', name, f'labels {found}' + ('' if found == expected else f', baseline {expected}'))
     for lab, arr in dist.items():
         safe = distances.safe_label(lab)
-        compare_npy('dist', name, dist_dir / safe / f'{prefix}_{safe}.npy', arr)
+        compare_npy('dist', name, dist_dir / safe / f'{prefix}_{safe}.npy', arr, atol=BASELINE_ATOL)
 
 
 def compare_pca(system, path, space):
@@ -320,16 +327,78 @@ PIECES = {'load': check_load, 'rmsd': check_rmsd, 'rmsf': check_rmsf, 'distances
 CROSS_SYSTEM = {'rmsf': check_rmsf_ratios}   # run once, after every system
 
 
+def check_template(template_out, baseline):
+    """
+    Every .npy/.npz/.pdb the template wrote (rmsd, rmsf, corrmat, distances, pca) against the baseline file of the same
+    relative path, as in the module checks: RMSF chains and ratios within RMSF_ATOL; RMSD, distances and whole-protein
+    RMSF within BASELINE_ATOL; B-factor pdbs (B-factor column) within 0.01; PCA projections up to the sign of a
+    component; the rest (correlation maps, free energy) exact.
+    Files of systems the baseline does not have (the template may run more systems), and files the baseline lacks
+    (e.g. a ratio that needs a system the baseline did not run), are listed, not checked.
+    """
+    template_out, baseline = Path(template_out), Path(baseline)
+    files = sorted(f for sub in ('rmsd', 'rmsf', 'corrmat', 'distances', 'pca') for f in (template_out / sub).rglob('*')
+                   if f.suffix in ('.npy', '.npz', '.pdb'))
+    if not files:
+        report(False, 'tmpl', str(template_out), 'no arrays or pdbs found')
+        return
+
+    # systems as <ligand>_<state> prefixes, from the whole-protein RMSD files; longest first, so that
+    # nirm_dimer_asym_... is not taken for nirm_dimer
+    def systems_in(folder):
+        return {f.name[:-len('_global_rmsd_global.npy')] for f in (folder / 'rmsd').glob('*_global_rmsd_global.npy')}
+    template_systems = sorted(systems_in(template_out), key=len, reverse=True)
+    baseline_systems = systems_in(baseline)
+    not_checked = {}
+    no_baseline = []
+    checked = 0
+    for f in files:
+        rel = f.relative_to(template_out)
+        system = next((sys_ for sys_ in template_systems if f.name.startswith(sys_ + '_')), None)
+        if system is None:   # a file name that matches no system points to a naming bug
+            report(False, 'tmpl', str(rel.parent), f'{rel.name}: no system prefix')
+            continue
+        if system not in baseline_systems:
+            not_checked[system] = not_checked.get(system, 0) + 1
+            continue
+        saved = baseline / rel
+        if not saved.exists():
+            no_baseline.append(str(rel))
+            continue
+        checked += 1
+        if f.suffix == '.pdb':
+            compare_text('tmpl', str(rel.parent), saved, f, bfactor_atol=0.01)
+        elif f.suffix == '.npz':
+            a, b = np.load(saved), np.load(f)
+            same = all(np.array_equal(a[k], b[k]) for k in ('centers', 'F', 'temperature'))
+            report(same, 'tmpl', str(rel.parent), f'{rel.name}: ' + ('identical' if same else 'differs'))
+        elif rel.parts[0] == 'pca':
+            compare_pca(str(rel.parent), saved, np.load(f))
+        else:
+            if rel.parts[0] == 'rmsf' and ('_chain_' in rel.name or rel.parts[1] == 'ratios'):
+                atol = RMSF_ATOL
+            elif rel.parts[0] in ('rmsd', 'rmsf', 'distances'):
+                atol = BASELINE_ATOL
+            else:
+                atol = None
+            compare_npy('tmpl', str(rel.parent), saved, np.load(f), atol=atol)
+    print(f'      ({checked} files compared; systems without a baseline, not checked: '
+          + (', '.join(f'{k} ({n} files)' for k, n in sorted(not_checked.items(), key=lambda kv: str(kv[0]))) or 'none') + ')')
+    if no_baseline:
+        print(f'      (not in the baseline, not checked: {", ".join(no_baseline)})')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('data_dir')
     parser.add_argument('--baseline')
     parser.add_argument('--systems', default=','.join(DEFAULT_SYSTEMS))
     parser.add_argument('--only', default=','.join(PIECES))
+    parser.add_argument('--template-out')
     args = parser.parse_args()
 
     data_dir = Path(args.data_dir)
-    pieces = args.only.split(',')
+    pieces = [p for p in args.only.split(',') if p != 'template']
     unknown = [p for p in pieces if p not in PIECES]
     if not data_dir.is_dir() or unknown:
         print(f'not a directory: {data_dir}' if not data_dir.is_dir() else f'unknown piece(s): {unknown}', file=sys.stderr)
@@ -338,8 +407,14 @@ def main():
         print(f'not a directory: {args.baseline}', file=sys.stderr)
         return 2
 
+    if args.template_out:
+        if not args.baseline or not Path(args.template_out).is_dir():
+            print('--template-out needs an existing folder and --baseline', file=sys.stderr)
+            return 2
+        check_template(args.template_out, args.baseline)
+
     with tempfile.TemporaryDirectory(prefix='check_traj_analysis_') as tmp:
-        for system in args.systems.split(','):
+        for system in (args.systems.split(',') if pieces else []):
             system_dir = data_dir / system
             if not system_dir.is_dir():
                 report(False, '-', system, f'not found: {system_dir}')
