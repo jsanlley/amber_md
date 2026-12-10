@@ -4,7 +4,7 @@
 mmCIF in, PDB out (tleap reads PDB only). Steps:
   1. read the atom records of the (assembly) mmCIF; keep, per residue, the alternate location
      with the highest occupancy
-  2. keep protein chains, crystal waters and the covalent ligand; drop everything else
+  2. keep protein chains, crystal waters, the covalent ligand and the noncovalent ligand (--ligand); drop everything else
      (cosolvents such as DMS, ions, buffer molecules); renumber the protein by sequence position
      (label_seq_id), so author numbering gaps do not look like missing residues
   3. missing residues (from the deposited sequence, termini included) and missing heavy atoms:
@@ -27,14 +27,20 @@ mmCIF in, PDB out (tleap reads PDB only). Steps:
      one farther from its neighbours is kept, chain by chain (so protomers can differ);
      --imine-h REF:cis|trans places it on the same side of a named atom in every chain. The
      report says which side was used, relative to each heavy neighbour of the C
+  6b. noncovalent ligand (--ligand NAME:copies.pdb, written by structure/extract_ligand.py with its
+     hydrogens): each copy is assigned to the closest protein chain and kept as it is (fixed); its heavy
+     atoms are context for PROPKA, the HIS tautomers and the water removal, and all its atoms are fixed
+     repulsive spheres in the hydrogen relaxation
   7. write the PDB: Amber residue and atom names for the protonation states (HID/HIE/HIP, ASH, GLH, LYN),
-     protein chains first (TER between them), then waters. The C-terminal OXT PDBFixer adds
+     protein chains first (TER between them), then the noncovalent ligand copies (residue NAME, TER after
+     each), then waters. The C-terminal OXT PDBFixer adds
      (deposited models rarely have it) is placed from the crystal C=O and kept fixed; the report
      lists it with its closest heavy atom
 
 Usage:
   prepare_structure.py <assembly.cif> <out.pdb> [--asu <asu.cif>] [--ph 7.4]
-      [--covalent RESNUM:LIGCOMP:NEWNAME:name_map.csv[:prepin]] [--states 41:HID,80:HID,...]
+      [--covalent RESNUM:LIGCOMP:NEWNAME:name_map.csv[:prepin]] [--ligand NAME:copies.pdb]
+      [--states 41:HID,80:HID,...]
       [--imine-h SG:trans] [--no-waters] [--report report.txt]
       [--write-selection sel.pdb | --model model.pdb]
 
@@ -43,6 +49,8 @@ Usage:
   --covalent  RESNUM:LIGCOMP:NEWNAME:name_map.csv[:custom.prepin], e.g.
               145:4WI:NRM:name_map_4WI_to_nrm_145.csv:nrm_145.prepin (residue number in sequence
               numbering; the csv maps mmCIF atom names to the prepin names: cif_name,<prepin>_name)
+  --ligand    NAME:copies.pdb, the noncovalent ligand with hydrogens from structure/extract_ligand.py
+              (<NAME>_copies.pdb: every copy, e.g. one per protomer); NAME is LIGAND_NAME of the config
   --states    protonation states set by hand, by sequence number, in every protein chain
               (HID HIE HIP ASH ASP GLH GLU LYN LYS); they replace the PROPKA/Modeller choice
               (e.g. to match a published system)
@@ -264,11 +272,12 @@ def custom_residue_hydrogens(prepin, xyz, prev_c=None, env=None, log=print, tag=
     return out
 
 
-def relax_hydrogens(modeller, cov_res, cov, log, built=frozenset(), cov_h=None):
+def relax_hydrogens(modeller, cov_res, cov, log, built=frozenset(), cov_h=None, fixed=()):
     """Minimize the hydrogens and the heavy atoms PDBFixer built (built: (chain, resid, name));
     every other atom is massless = fixed. The covalent residue is not in the force field: its
     atoms (cov_res heavy atoms + cov_h hydrogens) are added as fixed, uncharged Lennard-Jones
-    spheres the free atoms cannot enter. Returns positions in Å."""
+    spheres the free atoms cannot enter; so are the atoms in fixed (xyz, element: the noncovalent ligand).
+    Returns positions in Å."""
     import numpy as np
     from openmm import LocalEnergyMinimizer, NonbondedForce, VerletIntegrator, unit
     from openmm.app import ForceField, Modeller, NoCutoff
@@ -306,6 +315,15 @@ def relax_hydrogens(modeller, cov_res, cov, log, built=frozenset(), cov_h=None):
             for j in new[:k] + own:
                 nbf.addException(i, j, 0.0, 1.0, 0.0)
         lig_idx += new
+    new = []
+    for xyz_, el in fixed:   # noncovalent ligand copies, hydrogens included
+        i = system.addParticle(0.0)
+        nbf.addParticle(0.0, 0.25 if el == 'H' else 0.30, 0.4)
+        pos.append(tuple(xyz_))
+        new.append(i)
+    for k, i in enumerate(new):
+        for j in new[:k]:
+            nbf.addException(i, j, 0.0, 1.0, 0.0)
     integ = VerletIntegrator(0.001)
     ctx = Context(system, integ, Platform.getPlatformByName('Reference' if system.getNumParticles() < 2000 else 'CPU'))
     ctx.setPositions(np.array(pos) * unit.angstrom)
@@ -420,6 +438,7 @@ def main():
     ap.add_argument('--asu')
     ap.add_argument('--ph', type=float, default=7.4)
     ap.add_argument('--covalent')
+    ap.add_argument('--ligand', help='NAME:copies.pdb, noncovalent ligand with hydrogens (structure/extract_ligand.py)')
     ap.add_argument('--states', default='')
     ap.add_argument('--imine-h', help='REF:cis|trans side of the imine-like N-H of the covalent residue')
     ap.add_argument('--no-waters', action='store_true')
@@ -465,6 +484,19 @@ def main():
         a, b = links[0] if links[0][1][0] == lig_comp else links[0][::-1]
         cov['res_atom'], cov['lig_atom'] = a[2], b[2]
         log(f'covalent link (ASU _struct_conn): {a[0]} {a[1]} {a[2]} - {b[0]} {b[1]} {b[2]}')
+
+    ncov = []   # noncovalent ligand copies: {'name', 'key', 'atoms': [{name, element, xyz}]} (hydrogens included)
+    if args.ligand:
+        ncov_name, copies_pdb = args.ligand.split(':', 1)
+        by_res = OrderedDict()
+        for line in open(copies_pdb):
+            if line.startswith(('ATOM', 'HETATM')):
+                by_res.setdefault((line[21], line[22:26].strip()), []).append(
+                    {'name': line[12:16].strip(), 'element': line[76:78].strip().capitalize(),
+                     'xyz': (float(line[30:38]), float(line[38:46]), float(line[46:54]))})
+        ncov = [{'name': ncov_name, 'key': k, 'atoms': v} for k, v in by_res.items()]
+        if not ncov:
+            sys.exit(f'--ligand: no atoms in {copies_pdb}')
 
     # --- select, altlocs, chains -------------------------------------------------------------
     protein = OrderedDict()   # auth chain -> {label_seq: (resname, atoms)}
@@ -525,6 +557,22 @@ def main():
             log(f'{cov["comp"]} (chain {lchain}) bonded to chain {nc} {cov["res_atom"]}'
                 f'{cov["resnum"]}: {best[0]:.2f} Å; {len(latoms)} heavy atoms '
                 f'(deposited H dropped; H rebuilt from the prepin topology)')
+
+    # noncovalent ligand copies -> protomer, by the closest protein heavy atom
+    for lig in ncov:
+        heavy = [a['xyz'] for a in lig['atoms'] if a['element'] != 'H']
+        best = None
+        for c, res in protein.items():
+            for p, (comp, atoms) in res.items():
+                for a in atoms:
+                    if a['element'] != 'H':
+                        r = min(dist(a['xyz'], x) for x in heavy)
+                        if best is None or r < best[0]:
+                            best = (r, c, f'{comp}{p} {a["name"]}')
+        lig['chain'] = new_chain[best[1]]
+        n_h = sum(a['element'] == 'H' for a in lig['atoms'])
+        log(f'{lig["name"]} (copy {lig["key"][0]} {lig["key"][1]}) -> chain {lig["chain"]}: {len(heavy)} heavy atoms + '
+            f'{n_h} H (kept as given), closest protein heavy atom {best[2]} at {best[0]:.2f} Å')
 
     # --- 3. PDBFixer: protein + waters -------------------------------------------------------
     lines, serial = [], 1
@@ -592,7 +640,8 @@ def main():
     fixed = Modeller(fixer.topology, fixer.positions)
     xyz = np.array(fixed.getPositions().value_in_unit(unit.angstrom))
     solute = [a.index for a in fixed.topology.atoms() if a.residue.chain.id != 'W' and a.element.symbol != 'H']
-    solute_xyz = np.vstack([xyz[solute]] + [np.array([a['xyz'] for a in l]) for l in cov_res.values()])
+    solute_xyz = np.vstack([xyz[solute]] + [np.array([a['xyz'] for a in l]) for l in cov_res.values()]
+                           + [np.array([a['xyz'] for a in lig['atoms'] if a['element'] != 'H']) for lig in ncov])
     kept_o, drop, n_dup, n_clash = [], [], 0, 0
     for res in fixed.topology.residues():
         if res.chain.id != 'W':
@@ -616,6 +665,10 @@ def main():
     for nc, latoms in cov_res.items():   # ligand atoms present for PROPKA (environment)
         for a in latoms:
             pk_text += pdb_line(1, a['name'][:4], 'LIG', nc, 900, a['xyz'], a['element'], het=True)
+    for k, lig in enumerate(ncov):   # noncovalent ligand heavy atoms, also environment
+        for a in lig['atoms']:
+            if a['element'] != 'H':
+                pk_text += pdb_line(1, a['name'][:4], 'LIG', lig['chain'], 901 + k, a['xyz'], a['element'], het=True)
     pk_text += 'END\n'
     skip = {(nc, cov['resnum']) for nc in cov_res} if cov else set()
     with tempfile.TemporaryDirectory() as tmp:
@@ -651,6 +704,17 @@ def main():
                 lig_pos.append(openmm_vec(a['xyz']))
         modeller.add(lig_top, lig_pos * unit.angstrom)
         variants += [None] * len(cov_res)
+    if ncov:   # noncovalent ligand heavy atoms: hydrogen-bond partners for the HIS tautomers, as above
+        lig_top, lig_pos = Topology(), []
+        for k, lig in enumerate(ncov):
+            lch = lig_top.addChain(f'LN{k}')
+            lres = lig_top.addResidue('LIG', lch, str(901 + k))
+            for a in lig['atoms']:
+                if a['element'] != 'H':
+                    lig_top.addAtom(a['name'], elem.get_by_symbol(a['element']), lres)
+                    lig_pos.append(openmm_vec(a['xyz']))
+        modeller.add(lig_top, lig_pos * unit.angstrom)
+        variants += [None] * len(ncov)
     modeller.addHydrogens(pH=args.ph, variants=variants)
 
     # --- 5-6. write ----------------------------------------------------------------------------
@@ -677,7 +741,8 @@ def main():
             missing_h = [n for n, t in cov['prepin']['atoms'].items() if t.upper().startswith('H') and n not in cov_h[ch.id]]
             if missing_h:
                 sys.exit(f'no position for {missing_h}')
-    pos = relax_hydrogens(modeller, cov_res, cov, log, built, cov_h)
+    pos = relax_hydrogens(modeller, cov_res, cov, log, built, cov_h,
+                          fixed=[(a['xyz'], a['element']) for lig in ncov for a in lig['atoms']])
     out, serial, states = [], 1, defaultdict(list)
     protein_chains = [ch for ch in modeller.topology.chains() if ch.id != 'W' and not ch.id.startswith('L')]
     water_chains = [ch for ch in modeller.topology.chains() if ch.id == 'W']
@@ -705,6 +770,11 @@ def main():
                 out.append(pdb_line(serial, name, rn, ch.id, int(res.id), pos[a.index], a.element.symbol))
                 serial += 1
         out.append('TER\n')
+    for lig in ncov:   # noncovalent ligand copies, as given (hydrogens included), one residue each
+        for a in lig['atoms']:
+            out.append(pdb_line(serial, a['name'], lig['name'], lig['chain'], int(lig['key'][1]), a['xyz'], a['element'].upper(), het=True))
+            serial += 1
+        out.append('TER\n')
     for ch in water_chains:
         for res in ch.residues():
             for a in res.atoms():
@@ -717,7 +787,8 @@ def main():
     for rn in sorted(states):
         log(f'protonation {rn}: {" ".join(states[rn])}')
     log(f'pH {args.ph}; wrote {args.out}: {len(protein_chains)} protein chains, '
-        f'{sum(1 for _ in protein_chains[0].residues())} residues/chain, {n_waters} waters')
+        f'{sum(1 for _ in protein_chains[0].residues())} residues/chain, '
+        + (f'{len(ncov)} x {ncov[0]["name"]}, ' if ncov else '') + f'{n_waters} waters')
     if args.report:
         with open(args.report, 'w') as f:
             f.write('\n'.join(report) + '\n')

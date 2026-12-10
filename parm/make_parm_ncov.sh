@@ -16,8 +16,9 @@
 #               from the net charge, ligand included)
 #       PART 4  parm/write_build.sh -> tleap build -> <system>_solvated.{lib,prmtop,inpcrd,pdb}
 #
-# The ligand PDB and the model PDB are prepared by hand (README "Input structure"): the ligand
-# residue in the model PDB must be named LIGAND_NAME, with the same atom names as LIGAND_PDB.
+# The ligand PDB and the model PDB come from structure/extract_ligand.py and
+# structure/prepare_structure.py --ligand (README Tutorial, test case 2b), or are prepared by hand:
+# the ligand residue in the model PDB must be named LIGAND_NAME, with the same atom names as LIGAND_PDB.
 #
 # Generates only; run parm/run_parm.sh separately. run_parm.sh calls the amber_md scripts and
 # the system config by their absolute paths, as they are at generation time.
