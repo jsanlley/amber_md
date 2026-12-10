@@ -48,9 +48,14 @@ def selection_dict_to_ranges(selection_dict):
 
 
 def region_selection(ranges, offset=0, atoms='name CA'):
-    """'protein and resid <a>-<b> ... and name CA' for ranges shifted by offset (chain B: offset = NRES)."""
+    """
+    'resid <a>-<b> ... and name CA' for ranges shifted by offset (chain B: offset = NRES).
+    By residue number, like the RMSD and RMSF selections, so a covalent residue inside the chain (NRM, which
+    MDAnalysis does not count as protein) is part of its region; the TRJ-01 notebook prefixed 'protein and',
+    which left the NRM CA out of every PCA of a nirm system.
+    """
     resids = ' '.join(f'{a + offset}-{b + offset}' for a, b in ranges)
-    return f'protein and resid {resids} and {atoms}'
+    return f'resid {resids} and {atoms}'
 
 
 def region_label(title, ranges):

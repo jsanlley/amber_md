@@ -117,7 +117,7 @@ def rank_residues(ratio, ref, n_show=15):
     return residue_dict
 
 
-def save_rmsf_pdb(u, pdb_path, rmsf, extra_sel=None):
+def save_rmsf_pdb(u, pdb_path, rmsf, extra_sel=None, chains=None):
     """
     Write the protein of u with one value per residue (e.g. RMSF or an RMSF ratio) as the B-factor of its atoms.
 
@@ -125,11 +125,40 @@ def save_rmsf_pdb(u, pdb_path, rmsf, extra_sel=None):
     extra_sel : residues inside the chain that MDAnalysis does not count as protein, e.g. a covalent ligand
                 residue ('resname NRM', Cys145 + nirmatrelvir in MPro). Without it, every value after that
                 residue lands one residue too early.
+    chains    : [(name, first resid, last resid), ...] (load.protomer_chains). Amber topologies have no chain IDs;
+                with chains, the pdb gets them, residues are numbered within their chain (chain B 307-612 -> 1-306,
+                so NRM 451 is NRM 145 of chain B) and a TER record ends each chain. This is done on a copy of u,
+                so u keeps its numbering. Without chains: chain X, topology numbering (as the TRJ-01 notebook wrote).
     """
+    if chains:
+        u = u.copy()
+        u.add_TopologyAttr('chainIDs')
+        for name, first, last in chains:
+            group = u.select_atoms(f'resid {first}-{last}')
+            group.chainIDs = name
+            group.residues.resids = group.residues.resids - (first - 1)
     if not hasattr(u.atoms, 'tempfactors'):  # so the function can be called twice on one universe
         u.add_TopologyAttr('tempfactors')
     protein = u.select_atoms('protein' + (f' or {extra_sel}' if extra_sel else ''))
     for residue, r_value in zip(protein.residues, rmsf):
         residue.atoms.tempfactors = r_value
 
-    return protein.write(pdb_path)
+    protein.write(pdb_path)
+    if chains:
+        add_ter_records(pdb_path)
+    return pdb_path
+
+
+def add_ter_records(pdb_path):
+    """Insert a TER line after the last ATOM/HETATM of each chain (column 22) of a pdb file (MDAnalysis writes none)."""
+    with open(pdb_path) as handle:
+        lines = handle.read().splitlines()
+    out = []
+    for i, line in enumerate(lines):
+        out.append(line)
+        if line.startswith(('ATOM', 'HETATM')):
+            following = next((l for l in lines[i + 1:] if l.startswith(('ATOM', 'HETATM', 'END'))), 'END')
+            if following.startswith('END') or following[21] != line[21]:
+                out.append('TER')
+    with open(pdb_path, 'w') as handle:
+        handle.write('\n'.join(out) + '\n')

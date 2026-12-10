@@ -206,6 +206,31 @@ def compare_text(piece, system, path, new_path, bfactor_atol=None):
         report(True, piece, system, f'{path.name}: identical')
 
 
+def chain_pdb_as_legacy(pdb, out_dir, nres=NRES):
+    """
+    A pdb written with chains (chain IDs, numbers within each chain, TER records) turned back into the notebook's
+    layout (chain X, topology numbering, no TER), written to out_dir/<name>.legacy.pdb, so compare_text can compare it
+    with the baseline. Also returns what the per-chain file holds: {chain: TER count after it}, and the lines of
+    NRM residues (to show NRM 145 of chain B where the topology has 451).
+    """
+    pdb = Path(pdb)
+    lines, out, ters, nrm = pdb.read_text().splitlines(), [], {}, []
+    for line in lines:
+        if line == 'TER':
+            ters[last_chain] = ters.get(last_chain, 0) + 1
+            continue
+        if line.startswith(('ATOM', 'HETATM')):
+            last_chain = line[21]
+            if line[17:20] == 'NRM' and line[12:16].strip() == 'CA':
+                nrm.append(f'NRM {line[21]} {int(line[22:26])}')
+            number = int(line[22:26]) + (ord(line[21]) - ord('A')) * nres
+            line = f'{line[:21]}X{number:4d}{line[26:]}'
+        out.append(line)
+    legacy = Path(out_dir) / f'{pdb.stem}.legacy.pdb'
+    legacy.write_text('\n'.join(out) + '\n')
+    return legacy, ters, nrm
+
+
 def check_rmsf(system_dir, tmp, baseline):
     """rmsf.get_per_rep_rmsf against the notebook's rmsf/*.npy, and the replica-mean B-factor pdb."""
     if baseline is None:
@@ -229,8 +254,12 @@ def check_rmsf(system_dir, tmp, baseline):
     mean = rmsf.replica_mean(result, chains)
     values = mean['global'] if len(chains) == 1 else np.concatenate([mean[c] for c, _, _ in chains])
     pdb = Path(tmp) / f'{prefix}_rmsf_bfactor.pdb'
-    rmsf.save_rmsf_pdb(ref, str(pdb), values, extra_sel='resname NRM')
-    compare_text('rmsf', name, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, pdb, bfactor_atol=0.01)
+    rmsf.save_rmsf_pdb(ref, str(pdb), values, extra_sel='resname NRM', chains=chains)
+    legacy, ters, nrm = chain_pdb_as_legacy(pdb, tmp)
+    names = [c for c, _, _ in chains]
+    report(sorted(ters) == names and all(n == 1 for n in ters.values()), 'rmsf', name,
+           f'pdb chains {names}, one TER after each: {ters}' + (f'; {", ".join(nrm)}' if nrm else ''))
+    compare_text('rmsf', name, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, legacy, bfactor_atol=0.01)
     rmsf_store[prefix] = (ref, mean, chains)
 
 
@@ -254,12 +283,14 @@ def check_rmsf_ratios(tmp, baseline):
                 computed[f'{prefix}_dimer_monomer'] = (ref, rmsf.chain_ratio(mean['A'], mean['B'], mono[1]['global'], mono[1]['global']))
             if ligand != 'apo' and apo_dim:
                 computed[f'{prefix}_bound_apo'] = (ref, rmsf.chain_ratio(mean['A'], mean['B'], apo_dim[1]['A'], apo_dim[1]['B']))
+    chains = load.protomer_chains(NRES, 2)
     for key, (ref, arr) in computed.items():
         compare_npy('ratio', key, ratio_dir / f'{key}_rmsf_ratio.npy', arr, atol=RMSF_ATOL)
         if key.endswith('dimer_bound_apo'):
             pdb = Path(tmp) / f'{key}_ratio_bfactor.pdb'
-            rmsf.save_rmsf_pdb(ref, str(pdb), np.concatenate([arr[:, 0], arr[:, 1]]), extra_sel='resname NRM')
-            compare_text('ratio', key, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, pdb, bfactor_atol=0.01)
+            rmsf.save_rmsf_pdb(ref, str(pdb), np.concatenate([arr[:, 0], arr[:, 1]]), extra_sel='resname NRM', chains=chains)
+            legacy, _, _ = chain_pdb_as_legacy(pdb, tmp)
+            compare_text('ratio', key, Path(baseline) / 'rmsf' / 'bfactor_pdb' / pdb.name, legacy, bfactor_atol=0.01)
     not_checked = sorted(f.name for f in ratio_dir.glob('*_rmsf_ratio.npy') if f.name[:-len('_rmsf_ratio.npy')] not in computed)
     if not_checked:
         print(f'      (baseline ratios not checked: {", ".join(not_checked)})')
@@ -308,7 +339,11 @@ def check_pca(system_dir, tmp, baseline):
     u = load.make_combined_universe(*notebook_paths(system_dir))
     chains = [('monomer', 0)] if name.endswith('monomer') else [('A', 0), ('B', NRES)]
     for chain, offset in chains:
-        spaces = pca.calc_pca(u, {region: pca.region_selection(ranges, offset) for region, ranges in PCA_RANGES.items()})
+        # region_selection now selects by residue number (the NRM CA of nirm systems is included); the notebook's
+        # baseline was made with 'protein and ...', so calc_pca is compared on that selection
+        spaces = pca.calc_pca(u, {region: 'protein and ' + pca.region_selection(ranges, offset) for region, ranges in PCA_RANGES.items()})
+        n_ca = len(u.select_atoms(pca.region_selection([(1, NRES)], offset)))
+        report(n_ca == NRES, 'pca', name, f'chain {chain}: region_selection of residues 1-{NRES} has {n_ca} CA atoms')
         for region, space in spaces.items():
             compare_pca(name, Path(baseline) / 'pca' / f'{prefix}_{chain}_{region}_pca.npy', space)
             # free energy: the notebook names monomers <ligand>_<state>_<region>, dimers <ligand>_<state>_<chain>_<region>
@@ -364,10 +399,12 @@ CROSS_SYSTEM = {'rmsf': check_rmsf_ratios}   # run once, after every system
 STANDALONE = {'store': check_store}           # need no data, run once
 
 
-def check_template(template_out, baseline):
+COVALENT_LIGANDS = ('nirm_',)   # systems with a covalent residue in the chain (NRM): their PCA now includes its CA
+
+def check_template(template_out, baseline, tmp):
     """
     Every .npy/.npz/.pdb the template wrote (rmsd, rmsf, corrmat, distances, pca) against the baseline file of the same
-    relative path, as in the module checks: RMSF chains and ratios within RMSF_ATOL; RMSD, distances and whole-protein
+    relative path, as in the module checks (pdbs are mapped back from chain A/B numbering first): RMSF chains and ratios within RMSF_ATOL; RMSD, distances and whole-protein
     RMSF within BASELINE_ATOL; B-factor pdbs (B-factor column) within 0.01; PCA projections up to the sign of a
     component; the rest (correlation maps, free energy) exact.
     Files of systems the baseline does not have (the template may run more systems), and files the baseline lacks
@@ -388,6 +425,7 @@ def check_template(template_out, baseline):
     baseline_systems = systems_in(baseline)
     not_checked = {}
     no_baseline = []
+    by_design = []
     checked = 0
     for f in files:
         rel = f.relative_to(template_out)
@@ -402,9 +440,13 @@ def check_template(template_out, baseline):
         if not saved.exists():
             no_baseline.append(str(rel))
             continue
+        if rel.parts[0] == 'pca' and system.startswith(COVALENT_LIGANDS):
+            by_design.append(str(rel))
+            continue
         checked += 1
         if f.suffix == '.pdb':
-            compare_text('tmpl', str(rel.parent), saved, f, bfactor_atol=0.01)
+            legacy, _, _ = chain_pdb_as_legacy(f, tmp)
+            compare_text('tmpl', str(rel.parent), saved, legacy, bfactor_atol=0.01)
         elif f.suffix == '.npz':
             a, b = np.load(saved), np.load(f)
             same = all(np.array_equal(a[k], b[k]) for k in ('centers', 'F', 'temperature'))
@@ -423,6 +465,9 @@ def check_template(template_out, baseline):
           + (', '.join(f'{k} ({n} files)' for k, n in sorted(not_checked.items(), key=lambda kv: str(kv[0]))) or 'none') + ')')
     if no_baseline:
         print(f'      (not in the baseline, not checked: {", ".join(no_baseline)})')
+    if by_design:
+        print(f'      (differ from the notebook baseline by design, NRM CA now in the PCA; not checked: {len(by_design)} files of '
+              + ', '.join(sorted({Path(r).name.split("_")[0] for r in by_design})) + ' systems)')
 
 
 def main():
@@ -450,7 +495,8 @@ def main():
         if not args.baseline or not Path(args.template_out).is_dir():
             print('--template-out needs an existing folder and --baseline', file=sys.stderr)
             return 2
-        check_template(args.template_out, args.baseline)
+        with tempfile.TemporaryDirectory(prefix='check_template_') as tmp:
+            check_template(args.template_out, args.baseline, tmp)
 
     with tempfile.TemporaryDirectory(prefix='check_traj_analysis_') as tmp:
         for piece in standalone:
