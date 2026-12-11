@@ -182,7 +182,9 @@ For a given biological structure, the parameters include:
 - the pH at which the protonation states of titratable residues are calculated.
 
 Steps (worked through for an apo, a noncovalent and a covalent system in "Test cases" below):
-1. Prepare the PDB file and inspect it manually. From an mmCIF file (e.g. an RCSB assembly), `structure/prepare_structure.py` does it (see "Structure preparation (step 1, from mmCIF)" below); otherwise prepare it by hand.
+1. Check the structure for modified residues first: residues in the deposited sequence that are not one of the 20 standard amino acids (e.g. CSO, an oxidized cysteine; MSE, selenomethionine; MLZ, methyllysine). In an mmCIF file they are listed under `_pdbx_struct_mod_residue`, with their parent residue. They are decided case by case (choose another structure, revert to the parent residue, or parametrize the modification), before anything else; `structure/prepare_structure.py` stops and names them.
+
+   Prepare the PDB file and inspect it manually. From an mmCIF file (e.g. an RCSB assembly), `structure/prepare_structure.py` does it (see "Structure preparation (step 1, from mmCIF)" below); otherwise prepare it by hand.
 
    Notes on the criteria for a "prepared" structure for biomolecular modeling. A prepared PDB should have:
    - hydrogens modeled;
@@ -204,6 +206,11 @@ Steps (worked through for an apo, a noncovalent and a covalent system in "Test c
 #### Test cases: apo, noncovalent, covalent
 Three wild-type SARS-CoV-2 MPro dimers (306 residues per protomer, `NRES=612`), each from its own crystal structure. In the two ligand cases the ligand is extracted from the structure with the `structure/` scripts, for the protein model and for its parametrization. Each case is a model directory in `projects/test_project/amber_md/`; the mmCIF files and the RCSB instance SDFs of the ligands (RCSB ModelServer, ligand query, SDF) are in `data/mpro/mpro-rcsb/` on the lab storage. Status: commands written, not yet run end to end (only the ligand extraction steps were checked).
 
+Structures (primary citation of each PDB entry, from its mmCIF file):
+- **7KPH** (2a, apo): Noske, G.D., Nakamura, A.M., Gawriljuk, V.O., *et al.* A crystallographic snapshot of SARS-CoV-2 main protease maturation process. *J. Mol. Biol.* **433**, 167118 (2021). https://doi.org/10.1016/j.jmb.2021.167118. PDB: https://doi.org/10.2210/pdb7KPH/pdb
+- **8HBK** (2b, noncovalent, ensitrelvir): Duan, Y., Zhou, H., Liu, X., *et al.* Molecular mechanisms of SARS-CoV-2 resistance to nirmatrelvir. *Nature* **622**, 376-382 (2023). https://doi.org/10.1038/s41586-023-06609-0. PDB: https://doi.org/10.2210/pdb8HBK/pdb
+- **7VH8** (2c, covalent, nirmatrelvir/PF-07321332): Zhao, Y., Fang, C., Zhang, Q., *et al.* Crystal structure of SARS-CoV-2 main protease in complex with protease inhibitor PF-07321332. *Protein Cell* **13**, 689-693 (2022). https://doi.org/10.1007/s13238-021-00883-2. PDB: https://doi.org/10.2210/pdb7VH8/pdb
+
 Python environments: `prepare_structure.py` runs in the base `~/miniconda3` Python (OpenMM, PDBFixer, Biopython); `extract_ligand.py`, `extract_site.py` and `build_capped.py` in the `structure` environment (Setup); `check_protonation_schrodinger.py` with Schrödinger (`module load schrodinger/2025u2`).
 ```bash
 A=~/tools/amber_md
@@ -212,13 +219,13 @@ P=~/conda/envs/structure/bin/python
 cd projects/test_project/amber_md
 ```
 
-**2a. Apo: 7UU6** (1.85 Å, no ligand, no additives). Nothing to extract: `prepare_structure.py` keeps the protein and crystal waters.
+**2a. Apo: 7KPH** (mature MPro, 1.46 Å, no ligand, no additives, no modified residues, every residue observed). Nothing to extract: `prepare_structure.py` keeps the protein and crystal waters. (7UU6, the earlier apo example, has three oxidized cysteines, CSO 22, 44 and 300, so `prepare_structure.py` stops on it.)
 ```bash
-mkdir -p mpro_apo_7UU6 && cd mpro_apo_7UU6
-~/miniconda3/bin/python $A/structure/prepare_structure.py $R/structures/7UU6/7UU6-assembly1.cif mpro_apo_7UU6.pdb \
-    --asu $R/structures/7UU6/7UU6.cif --report prep_report.txt
-cp $A/config/example.conf mpro_apo_7UU6.conf      # SYSTEM_NAME=mpro_apo_7UU6  NRES=612  LIGAND_MODE=none
-$A/make_md.sh mpro_apo_7UU6.pdb mpro_apo_7UU6.conf
+mkdir -p mpro_apo_7KPH && cd mpro_apo_7KPH
+~/miniconda3/bin/python $A/structure/prepare_structure.py $R/structures/7KPH/7KPH-assembly1.cif mpro_apo_7KPH.pdb \
+    --asu $R/structures/7KPH/7KPH.cif --report prep_report.txt
+cp $A/config/example.conf mpro_apo_7KPH.conf      # SYSTEM_NAME=mpro_apo_7KPH  NRES=612  LIGAND_MODE=none
+$A/make_md.sh mpro_apo_7KPH.pdb mpro_apo_7KPH.conf
 cd md/parm && ./run_parm.sh
 ```
 Check: `prep_report.txt` (missing residues and atoms, protonation states), the ion counts, `Errors = 0` in `parm/tleap/tleap_build.out`.
@@ -425,6 +432,7 @@ Used by: the MPro paper project (`projects/mpro-paper-connecting`).
 
 ### Structure preparation (step 1, from mmCIF)
 `structure/prepare_structure.py <assembly.cif> <out.pdb>` (base `~/miniconda3` Python: Biopython, PDBFixer/OpenMM; `propka3` on PATH) writes a pdb that tleap loads without errors or close contacts (`check`):
+- first, it stops if the deposited sequence has modified residues (e.g. CSO), naming each with its parent residue (`_pdbx_struct_mod_residue` of the ASU file): only the 20 standard amino acids are handled, and a modified residue is decided case by case;
 - per residue, the alternate location with the highest occupancy; protein, crystal waters and the covalent ligand kept, everything else (cosolvents, ions) dropped; protein renumbered by sequence position, so author numbering gaps are not mistaken for missing residues;
 - missing residues and atoms built by PDBFixer, or read from `--model`. PDBFixer builds without clash checks: when the tleap check shows contacts around built atoms (e.g. a missing C-terminal residue), build them with Schrödinger instead: `--write-selection sel.pdb`, then `$SCHRODINGER/run structure/build_missing_schrodinger.py sel.pdb model.pdb [--grow A:305:GLN,...]` (grow + Prime side chains + OPLS minimization of the grown residues; `module load schrodinger/2025u2`), then `--model model.pdb`;
 - symmetry-duplicate waters and waters overlapping the solute removed;

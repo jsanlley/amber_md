@@ -2,6 +2,7 @@
 """Prepare an mmCIF structure for tleap (amber_md step 1, "Prepare the PDB file").
 
 mmCIF in, PDB out (tleap reads PDB only). Steps:
+  0. stop if the sequence has modified residues (e.g. CSO): they are decided case by case, not here
   1. read the atom records of the (assembly) mmCIF; keep, per residue, the alternate location
      with the highest occupancy
   2. keep protein chains, crystal waters, the covalent ligand and the noncovalent ligand (--ligand); drop everything else
@@ -126,6 +127,26 @@ def entity_sequence(d):
     mons = d.get('_entity_poly_seq.mon_id', [])
     first = ids[0] if ids else None
     return {int(n): m for e, n, m in zip(ids, nums, mons) if e == first}
+
+
+def check_modified_residues(sequence, d):
+    """
+    Stop before any selection or building if the protein sequence has modified residues (e.g. CSO,
+    S-hydroxycysteine; MSE, selenomethionine; MLZ, methyllysine). This script keeps only the 20 standard
+    amino acids, so a modified residue would be dropped and rebuilt from a template that does not exist.
+    How to treat one is decided case by case (another structure, the parent residue, or parameters for
+    the modification), so the script names them, with their parent residue (_pdbx_struct_mod_residue,
+    from the ASU file), and exits.
+    """
+    modified = {p: m for p, m in sequence.items() if m not in AMINO}
+    if not modified:
+        return
+    parent = dict(zip(d.get('_pdbx_struct_mod_residue.label_comp_id', []),
+                      d.get('_pdbx_struct_mod_residue.parent_comp_id', [])))
+    found = ', '.join(f'{m} {p} (parent {parent.get(m, "?")})' for p, m in sorted(modified.items()))
+    sys.exit(f'modified residues in the sequence: {found}.\n'
+             'Not handled by this script: choose another structure, or decide how to treat them '
+             '(e.g. revert to the parent residue) before preparing this one.')
 
 
 def covalent_links(d):
@@ -467,6 +488,7 @@ def main():
     sequence = entity_sequence(d) or entity_sequence(d_asu)
     if not sequence:
         sys.exit('no _entity_poly_seq in the mmCIF files')
+    check_modified_residues(sequence, d_asu)
 
     cov = None
     if args.covalent:
